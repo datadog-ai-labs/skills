@@ -185,7 +185,8 @@ pup traces search --query "env:<ENV> service:<SERVICE_NAME>" --from <ROLLOUT_TIM
 # OpenTelemetry Collector doesn't add it, such as with the chart's clusterName instead of resourceAttributes.k8s.cluster.name
 pup traces search --query "env:<ENV> service:<SERVICE_NAME> @k8s.cluster.name:<K8S_CLUSTER_NAME>" --from <ROLLOUT_TIME> --limit 5 | jq '.data | length'
 # APM trace metrics of the Datadog connector: trace.<operation name of the entry span>.hits, so find the operation names of the
-# server spans first, with the traces search above, for example servlet.request and netty.request in Java, http.server.request in Go
+# server spans first, with the traces search above, for example servlet.request and netty.request in Java, http.server.request in Go,
+# Node.js, Python, and .NET: the services of one application in several languages have different trace metrics (S-13)
 pup metrics query --query "sum:trace.<OPERATION_NAME>.hits{env:<ENV>,kube_cluster_name:<K8S_CLUSTER_NAME>} by {service}.as_count()" --from 10m | jq -r '.data.series[]?.expression'
 # To check the correlation, start from a span: take the trace_id of a span that the traces search returned, and search the
 # logs for it (trace_id:<TRACE_ID>). The other direction, from a log's trace_id to the traces search, often finds nothing:

@@ -2858,44 +2858,29 @@ def pup_org_identity(site):
     return (org, "") if org else ("", "pup current_user named no organization")
 
 
-def fetch_secretless_via_pup(site, creds=None):
+def fetch_secretless(site, creds):
     """(issuer, subject) for the org's secretless federated credential, via the web-ui's own
-    endpoint - same values the Datadog UI's 'Terraform + Secretless Auth' dialog shows. The
-    endpoint is ValidUser-only (dogweb session, not API+APP keys), so we go through `pup api`:
-    pup forwards the call with its authenticated session. When creds are supplied the keys' and
-    the session's organizations are compared first: the returned external id is trusted by the
-    Azure credential that registers with those keys, so a session in another org would establish
-    trust for the wrong organization. On failure returns (None, reason) naming the exact fix."""
-    if not shutil.which("pup"):
-        return None, "pup is not installed - the external-auth-id endpoint is ValidUser-only (no API-key auth); install pup and run `pup auth login --site %s`" % site
-    session = pup_session(site)
-    if not session:
-        return None, "pup session status could not be read for %s - run `pup auth login --site %s`" % (site, site)
-    if not session.get("authenticated"):
-        return None, "pup is not logged in - run `pup auth login --site %s`" % site
-    session_site = (session.get("site") or "").lower()
-    if session_site and session_site != site.lower():
-        return None, "pup session is on %s, not %s - re-login with `pup auth login --site %s`" % (session_site, site, site)
-    if creds and creds.get("DD_API_KEY") and creds.get("DD_APP_KEY"):
-        keys_org, why = keys_org_identity(site, creds)
-        if not keys_org:
-            return None, "could not verify the organization behind the loaded API keys before trusting the pup session: %s" % why
-        pup_org, why = pup_org_identity(site)
-        if not pup_org:
-            return None, "could not verify the organization behind the pup session before using its external id: %s" % why
-        if keys_org != pup_org:
-            return None, "loaded API keys belong to organization %s but pup is signed into %s - run `pup auth login --site %s` in the keys' organization (or fix DD_API_KEY/DD_APP_KEY)" % (keys_org, pup_org, site)
-    proc = run_command(
-        [shutil.which("pup"), "api", "-X", "POST", EXTERNAL_ID_ENDPOINT, "-o", "json", "--input", "-"],
-        input="{}",
-        env=dict(os.environ, DD_SITE=site),
-        timeout=30,
+    endpoint - same values the Datadog UI's 'Terraform + Secretless Auth' dialog shows.
+    Uses DD_API_KEY + DD_APP_KEY directly: the external id is for whichever org the keys
+    belong to, which is by construction the org the registration will trust. On failure
+    returns (None, reason) naming the exact fix."""
+    if not creds or not creds.get("DD_API_KEY") or not creds.get("DD_APP_KEY"):
+        return None, "DD_API_KEY/DD_APP_KEY not set - run dd-account-setup (commercial sites) or supply directly (government sites)"
+    url = "https://api.%s%s" % (creds.get("DD_SITE") or site, EXTERNAL_ID_ENDPOINT)
+    status, body = request(
+        "POST",
+        url,
+        headers=datadog_headers(creds),
+        data=b"{}",
     )
-    if proc.returncode != 0:
-        return None, "pup api call to %s failed: %s" % (EXTERNAL_ID_ENDPOINT, (proc.stderr or proc.stdout).strip()[:300])
-    payload = pup_api_body(proc.stdout)
-    if payload is None:
-        return None, "pup api returned unparseable output for %s: %s" % (EXTERNAL_ID_ENDPOINT, (proc.stdout or "").strip()[:200])
+    if status is None:
+        return None, "transport failure calling %s: %s" % (EXTERNAL_ID_ENDPOINT, body)
+    if status != 200:
+        return None, "HTTP %s from %s: %s" % (status, EXTERNAL_ID_ENDPOINT, body[:300])
+    try:
+        payload = json.loads(body)
+    except ValueError:
+        return None, "unparseable response from %s: %s" % (EXTERNAL_ID_ENDPOINT, (body or "").strip()[:200])
     data = (payload or {}).get("data") or {}
     external_id = str(data.get("id") or "").strip()
     issuer = str(((data.get("attributes") or {}).get("issuer_url")) or "").strip() or "https://oidc.datadoghq.com"
@@ -2903,6 +2888,9 @@ def fetch_secretless_via_pup(site, creds=None):
         return None, "endpoint returned no external-auth-id: %s" % json.dumps(payload)[:200]
     subject = FEDERATED_AUTH_SUBJECT_PREFIX + external_id
     return {"issuer": issuer, "subject": subject}, None
+
+
+fetch_secretless_via_pup = fetch_secretless
 
 
 def cmd_fetch_secretless(args):

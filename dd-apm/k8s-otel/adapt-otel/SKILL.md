@@ -1,8 +1,8 @@
 ---
 name: adapt-otel
-description: Adapt an existing Kubernetes setup to DDOT (Datadog OpenTelemetry) - applications with no instrumentation, upstream OpenTelemetry SDKs, Datadog SDKs, or a mix, and existing OpenTelemetry Collectors, OpenTelemetry Operator, or Datadog Agent - by inventorying it read-only, auditing it against the rules of Datadog's guide for coding agents, and preparing the changes in Git. Keeps the OpenTelemetry instrumentation in place. Only use when the dd-apm router selected the OpenTelemetry on Kubernetes path.
+description: Adapt an existing Kubernetes setup to DDOT (Datadog OpenTelemetry) - applications with no instrumentation, upstream OpenTelemetry SDKs, Datadog SDKs, or a mix, and existing OpenTelemetry Collectors, OpenTelemetry Operator, or Datadog Agent - by inventorying it read-only, auditing it against the rules of Datadog's guide for coding agents, and preparing the changes in Git. Keeps the OpenTelemetry instrumentation in place. Only use when the dd-apm router or a dd-orchestrator plan selected the OpenTelemetry on Kubernetes path.
 metadata:
-  version: "1.2.2"
+  version: "1.2.3"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,apm,kubernetes,opentelemetry,otel,ddot,migration,opentelemetry-operator,opentelemetry-collector

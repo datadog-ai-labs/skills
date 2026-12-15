@@ -1930,7 +1930,7 @@ def run_quickstart(site, creds, tenant_id, subscription_ids, management_group_na
         if not issuer or not subject:
             values, err = fetch_secretless_via_pup(site, creds)
             if err:
-                die("quickstart needs the secretless external id - %s (pass --fed-issuer and --fed-subject to pin values when pup cannot reach the endpoint)" % err)
+                die("quickstart needs the secretless external id - %s (pass --fed-issuer and --fed-subject to pin values when the API keys cannot reach the endpoint)" % err)
             issuer = issuer or values["issuer"]
             subject = subject or values["subject"]
         config["external_id"] = subject.rsplit(":", 1)[-1]
@@ -2866,7 +2866,7 @@ def fetch_secretless(site, creds):
     returns (None, reason) naming the exact fix."""
     if not creds or not creds.get("DD_API_KEY") or not creds.get("DD_APP_KEY"):
         return None, "DD_API_KEY/DD_APP_KEY not set - run dd-account-setup (commercial sites) or supply directly (government sites)"
-    url = "https://api.%s%s" % (creds.get("DD_SITE") or site, EXTERNAL_ID_ENDPOINT)
+    url = "https://api.%s%s" % (site, EXTERNAL_ID_ENDPOINT)
     status, body = request(
         "POST",
         url,
@@ -2894,7 +2894,7 @@ fetch_secretless_via_pup = fetch_secretless
 
 
 def cmd_fetch_secretless(args):
-    """Print the issuer+subject for the org's secretless federated credential, via pup."""
+    """Print the issuer+subject for the org's secretless federated credential, via the DD API and application keys."""
     creds = load_credentials(args.site)
     site = creds.get("DD_SITE") or args.site or "datadoghq.com"
     values, err = fetch_secretless_via_pup(site, creds)
@@ -3224,7 +3224,7 @@ def build_parser():
     add_lfo_arguments(run)
     run.set_defaults(func=cmd_setup)
 
-    fsec = sub.add_parser("fetch-secretless", help="fetch the secretless federated-credential issuer+subject for this org via pup's authenticated session (ValidUser-only endpoint, no API-key auth); same values the Datadog UI's 'Terraform + Secretless Auth' dialog shows")
+    fsec = sub.add_parser("fetch-secretless", help="fetch the secretless federated-credential issuer+subject for this org via the Datadog API, authenticated with DD_API_KEY + DD_APP_KEY; same values the Datadog UI's 'Terraform + Secretless Auth' dialog shows")
     fsec.add_argument("--site", help="DD site override (else env/.env)")
     fsec.set_defaults(func=cmd_fetch_secretless)
 

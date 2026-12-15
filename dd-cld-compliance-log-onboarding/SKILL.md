@@ -1,6 +1,6 @@
 ---
 name: dd-cld-compliance-log-onboarding
-description: Connects an Anthropic organization's audit activity to Datadog so the user can see Claude compliance logs — SSO sign-ins, API key lifecycle, audit anthropic console events, detect security sensitive event — in Log Explorer and Cloud SIEM. Use when the user wants Claude or Anthropic compliance or audit logs in Datadog, or asks to connect, configure, or repair the Datadog Claude Compliance integration. Not for Anthropic API usage and cost data (use dd-anthropic-usage-and-costs-onboarding), or tracing LLM calls in an application (use dd-instrument-llmo).
+description: Connects an Anthropic organization's audit activity to Datadog so the user can see Claude compliance logs — SSO sign-ins, API key lifecycle, member and role changes, and chat and file access — in Log Explorer and Cloud SIEM. Use when the user wants Claude or Anthropic compliance or audit logs in Datadog, or asks to connect, configure, or repair the Datadog Claude Compliance integration — even when they only ask about who signs in to Claude, member and role changes, or who accessed which conversation or file. Not for Anthropic API usage and cost data (use dd-anthropic-usage-and-costs-onboarding), or tracing LLM calls in an application (use dd-instrument-llmo).
 metadata:
   version: "1.0.0"
   author: datadog-labs

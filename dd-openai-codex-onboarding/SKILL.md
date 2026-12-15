@@ -1,6 +1,6 @@
 ---
 name: dd-openai-codex-onboarding
-description: Connects an OpenAI Codex workspace to Datadog so the user can see Codex usage, code-attribution and turn-level metrics, and Codex's effect on delivery in AI Impact. Use when the user wants Codex usage or cost metrics in Datadog, wants Codex in AI Impact, or asks to connect or configure the Datadog OpenAI Codex integration. Not for OpenAI API usage and costs (use dd-openai-onboarding), or changing an existing Codex account.
+description: Connects an OpenAI Codex workspace to Datadog so the user can see Codex usage, code attribution and turn-level metrics, and Codex's effect on delivery in AI Impact. Use when the user wants Codex usage or cost metrics in Datadog, wants Codex in AI Impact, or asks to connect or configure the Datadog OpenAI Codex integration — even when they only ask to see or track Codex usage, spend or analytics. Not for OpenAI API usage and costs (use dd-openai-onboarding), or changing an existing Codex account.
 metadata:
   version: "1.0.0"
   author: datadog-labs

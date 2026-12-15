@@ -1,6 +1,6 @@
 ---
 name: dd-chatgpt-enterprise-onboarding
-description: Connects a ChatGPT Enterprise workspace to Datadog so the user can see its usage, tokens, credits and estimated costs across ChatGPT Chat, ChatGPT Work and Codex in Agent Console and Cloud Cost Management. Use when the user wants ChatGPT Enterprise usage or cost data in Datadog, or asks to connect or configure the Datadog ChatGPT Enterprise integration. Not for OpenAI API usage and costs (use dd-openai-onboarding), Codex analytics and AI Impact (use dd-openai-codex-onboarding), or changing an existing ChatGPT Enterprise account.
+description: Connects a ChatGPT Enterprise workspace to Datadog so the user can see its usage, tokens, credits and estimated costs across ChatGPT Chat, ChatGPT Work and Codex in Agent Console and Cloud Cost Management. Use when the user wants ChatGPT Enterprise usage or cost data in Datadog, or asks to connect or configure the Datadog ChatGPT Enterprise integration — even when they only ask to track or break down ChatGPT spending or usage. Not for OpenAI API usage and costs (use dd-openai-onboarding), Codex analytics and AI Impact (use dd-openai-codex-onboarding), or changing an existing ChatGPT Enterprise account.
 metadata:
   version: "1.0.0"
   author: datadog-labs

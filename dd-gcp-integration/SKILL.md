@@ -86,7 +86,7 @@ through `gcp.py`.
 | `preflight [--site S]` | load and validate both keys, resolve `APP_BASE`, check `terraform` / `python3` availability, print a verdict |
 | `setup-keys [--site S]` | create the missing DD key pair through the authenticated pup session (logged in, key scopes, matching site) directly into `.env.local` - no browser; only when it reports neither works, invoke dd-account-setup, which owns the sign-in |
 | `sign-in [--project <ID>] [--submit-code <CODE>] [--console-ready] [--cli]` | establish Google credentials (application-default credentials; browser sign-in via `gcloud auth application-default login` when missing - the agent never picks the method); when the browser flow is needed it refuses (exit 4) until the user has logged in in the browser and it is re-run with `--console-ready`. `--cli` instead signs in the **gcloud CLI itself** (`gcloud auth login` - the credential the quickstart pyz runs under): the sign-in URL is opened in the browser automatically, the script waits, and the verification code comes back through `sign-in --cli --submit-code <CODE>`. Exit 5 means `gcloud` is not installed — run `install-gcloud` and retry |
-| `install-gcloud` | install the gcloud CLI on Debian/Ubuntu: adds the signed Google apt source `deb https://packages.cloud.google.com/apt cloud-sdk main` under `/etc/apt/sources.list.d/google-cloud-sdk.list` (keyring `/usr/share/keyrings/cloud.google.gpg`) and runs `sudo apt-get install -y google-cloud-cli=<latest>`. Idempotent (no-op if `gcloud` is already on PATH). Non-apt hosts (macOS, RHEL/Fedora, Windows) exit 2 with a pointer to https://cloud.google.com/sdk/docs/install |
+| `install-gcloud` | install the gcloud CLI on Debian/Ubuntu: reuses an existing Google cloud-sdk apt source when one is already configured, otherwise adds the signed source `deb https://packages.cloud.google.com/apt cloud-sdk main` under `/etc/apt/sources.list.d/google-cloud-sdk.list` (keyring `/usr/share/keyrings/cloud.google.gpg`); then runs `apt-get install -y google-cloud-cli=<latest>` as root, or via `sudo` when not root. Idempotent (no-op if `gcloud` is already on PATH). Non-apt hosts (macOS, RHEL/Fedora, Windows) and hosts missing `curl`, `gpg`, or `sudo` exit 2 with a pointer to https://cloud.google.com/sdk/docs/install |
 | `discover <orgs\|folders\|projects\|expand-folders> [options]` | list what the credentials can see; `projects` is `testIamPermissions`-filtered (`--scope host` or `monitored`), `expand-folders --folders 111,222` turns folders into their descendant projects |
 | `delegate [--site S]` | fetch the org's Datadog delegate service-account email via [List delegate account](https://docs.datadoghq.com/api/latest/gcp-integration/#list-delegate-account) (GET first, [Create a Datadog GCP principal](https://docs.datadoghq.com/api/latest/gcp-integration/#create-a-datadog-gcp-principal) POST only on 404, so an existing delegate is reused) |
 | `check-logs-network --logs-region R [--logs-host-project P] [--logs-subnetwork S]` | read-only verdict on where the Dataflow workers can run: the chosen subnet (or, without one, the `default` network's subnet in the region - named explicitly, custom-mode conversions keep the name), the effective external-IP org policy, and - when external IPs are forbidden - Private Google Access and NAT coverage; the verdict names the exact `--logs-subnetwork` / `--logs-ip-configuration` values to pass, what a network admin must fix, or - `no_subnets` / `subnet_not_found` - that the log setup must stop or the subnet re-picked (this skill never creates networks) |
@@ -134,8 +134,9 @@ add your own "Other" option, which renders with no place to type.
 **First, ask about the monitoring granularity** - this is one question, not two:
 
 - **Monitoring scope:** `Monitor at the folder level or the project level?` Options:
-  `Folder level (recommended) - folder IAM is inherited, so projects added to the folder later
-  get monitored automatically, and a single scope decision covers whole environments` /
+  `Folder level (recommended) - folder IAM is inherited, so a single choice covers the folder.
+  In Quickstart, Datadog filters monitoring to the projects found during setup. For projects
+  added later, enable the required APIs and add their IDs to the project filter` /
   `Project level - pick specific projects`.
 
 Then run the matching discovery and ask for the ids:
@@ -145,12 +146,14 @@ python3 -I -B <skill>/scripts/gcp.py discover folders
 python3 -I -B <skill>/scripts/gcp.py discover projects --scope monitored
 ```
 
-Show at most three options plus the auto-added **Other** - never split the choices across two
-questions. If the discovery turns up more than three items, name the three that look most
-relevant (prefer ones whose id reads as production - e.g. `prod`, `platform`, `main` - otherwise
-the first three listed), and tell the user in the question body that **Other** lets them paste
-a comma-separated list of ids for anything else (whether or not it appeared in the discovery).
-Show the full list as text above the question so the user can see what to paste.
+For the folder, project, and host-project questions, use plain text if there are fewer than two
+discovered options. Show any available choice and ask the user to type or confirm the ids.
+Otherwise, show at most three options plus the auto-added **Other** - never split the choices
+across two questions. If the discovery turns up more than three items, name the three that look
+most relevant (prefer ones whose id reads as production - e.g. `prod`, `platform`, `main` -
+otherwise the first three listed), and tell the user in the question body that **Other** lets
+them paste a comma-separated list of ids for anything else (whether or not it appeared in the
+discovery). Show the full list as text above the question so the user can see what to paste.
 
 - **Folder level:** `Which folders should Datadog monitor?` Set `multiSelect: true`. Options:
   up to three folders from `discover folders` (format `name (id)`, e.g. `prod (111)`), plus
@@ -239,9 +242,11 @@ one:
 On `Yes`, one pipeline host project forwards logs from many projects and folders (the same
 control-plane shape as Azure's LFO subscription), and the pipeline always runs in the **host
 project** (Phase 1's answer, possibly re-picked above). What is asked next depends on the setup
-mode - detect it the same way Phase 2 does (a Terraform project in the working directory means
-the terraform-mode questions; anything else means quickstart, even if Phase 2 later lets a
-Terraform-repo user pick quickstart - then only the region answer carries over):
+mode. If the user chose to switch to Terraform, use the Terraform questions below and pass
+`--mode terraform` to `setup` in Phase 2 regardless of the working directory. Otherwise, use
+the Terraform questions in a Terraform project (detected the same way Phase 2 does) and the
+quickstart questions anywhere else - even if Phase 2 later lets a Terraform-repo user pick
+quickstart, then only the region answer carries over:
 
 **Quickstart mode** (the default). The pyz runs the Dataflow job in the host project on the
 **default network** - no subnet is chosen, no network probe runs, no state backend is created

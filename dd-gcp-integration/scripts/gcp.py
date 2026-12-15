@@ -618,6 +618,88 @@ def cmd_sign_in(args):
     return subprocess.run([sys.executable, "-I", "-B", str(GCP_SETUP)] + arguments).returncode
 
 
+GCLOUD_APT_INSTALL = r"""set -euo pipefail
+if command -v gcloud >/dev/null 2>&1; then
+  echo "gcloud already installed: $(command -v gcloud)"
+  exit 0
+fi
+if ! command -v dpkg >/dev/null 2>&1 || ! command -v apt-get >/dev/null 2>&1; then
+  uname_s=$(uname -s 2>/dev/null || echo unknown)
+  case "$uname_s" in
+    Darwin) url="https://cloud.google.com/sdk/docs/install#mac (or: brew install --cask google-cloud-sdk)" ;;
+    Linux)  url="https://cloud.google.com/sdk/docs/install#rpm (RHEL/Fedora: sudo dnf install google-cloud-cli after adding the google-cloud-sdk.repo source)" ;;
+    *)      url="https://cloud.google.com/sdk/docs/install" ;;
+  esac
+  echo "install-gcloud is apt-based; this host is $uname_s, not Debian/Ubuntu." >&2
+  echo "Install the Google Cloud CLI from: $url" >&2
+  echo "Then re-run: gcp.py sign-in --cli" >&2
+  exit 2
+fi
+for tool in curl gpg; do
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    echo "install-gcloud requires $tool. Install the curl and gnupg packages, then retry." >&2
+    exit 2
+  fi
+done
+if [ "$EUID" -ne 0 ] && ! command -v sudo >/dev/null 2>&1; then
+  echo "install-gcloud needs root privileges. Run as root or configure sudo, then retry." >&2
+  exit 2
+fi
+as_root() {
+  if [ "$EUID" -eq 0 ]; then
+    "$@"
+  else
+    sudo "$@"
+  fi
+}
+keyring=/usr/share/keyrings/cloud.google.gpg
+source_file=/etc/apt/sources.list.d/google-cloud-sdk.list
+existing_source=""
+for candidate in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+  [ -f "$candidate" ] || continue
+  if grep -qE '^[[:space:]]*[^#[:space:]].*packages\.cloud\.google\.com/apt' "$candidate"; then
+    existing_source="$candidate"
+    break
+  fi
+done
+arch=$(dpkg --print-architecture)
+ver=$(curl -fsSL "https://packages.cloud.google.com/apt/dists/cloud-sdk/main/binary-${arch}/Packages" | grep '^Version:' | sort -V | tail -1 | cut -d' ' -f2-)
+wrote_source=""
+if [ -z "$existing_source" ]; then
+  curl -fsSL "https://packages.cloud.google.com/apt/doc/apt-key.gpg" | as_root gpg --dearmor --yes -o "$keyring"
+  echo "deb [signed-by=$keyring] https://packages.cloud.google.com/apt cloud-sdk main" | as_root tee "$source_file" >/dev/null
+  wrote_source="$source_file"
+else
+  echo "reusing the existing Google Cloud SDK apt source: $existing_source"
+fi
+if ! as_root apt-get update -qq; then
+  if [ -n "$wrote_source" ]; then
+    as_root rm -f "$wrote_source"
+    echo "apt-get update failed; removed the source entry this run added." >&2
+  else
+    echo "apt-get update failed; the existing Google Cloud SDK source was left untouched." >&2
+  fi
+  exit 1
+fi
+as_root apt-get install -y "google-cloud-cli=${ver}"
+"""
+
+
+def cmd_install_gcloud(args):
+    del args
+    try:
+        return subprocess.run(["bash", "-c", GCLOUD_APT_INSTALL]).returncode
+    except FileNotFoundError:
+        gcloud = shutil.which("gcloud")
+        if gcloud:
+            print("gcloud already installed: %s" % gcloud)
+            return 0
+        print("install-gcloud requires Bash and APT.", file=sys.stderr)
+        print("Install the Google Cloud CLI from: https://cloud.google.com/sdk/docs/install", file=sys.stderr)
+        print("Then re-run: gcp.py sign-in --cli", file=sys.stderr)
+        return 2
+
+
 def cmd_discover(args):
     creds = load_credentials()
     require_keys(creds)
@@ -1927,6 +2009,9 @@ def build_parser():
     sign.add_argument("--console-ready", action="store_true", help="the user confirmed they are signed in to the Google console - required to start the browser sign-in")
     sign.add_argument("--cli", action="store_true", help="sign in the gcloud CLI itself (gcloud auth login) - the credential the quickstart pyz runs under; the URL is opened automatically and the code comes back with --submit-code")
     sign.set_defaults(func=cmd_sign_in)
+
+    ig = sub.add_parser("install-gcloud", help="install the gcloud CLI via Google's apt repository (idempotent; sudo required)")
+    ig.set_defaults(func=cmd_install_gcloud)
 
     disc = sub.add_parser("discover", help="list orgs / folders / projects (testIamPermissions-filtered), or expand folders")
     disc.add_argument("target", choices=["orgs", "folders", "projects", "expand-folders"])

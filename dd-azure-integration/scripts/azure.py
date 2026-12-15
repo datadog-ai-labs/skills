@@ -1036,20 +1036,15 @@ def cmd_discover(args):
             tenant_name = " ".join(part for part in (name, "(%s)" % domain if domain else "") if part)
         except (ValueError, IndexError, TypeError):
             tenant_name = ""
-    output = {"tenant": tenant_name, "tenant_id": tenant, "errors": errors}
+    output = {"tenant": tenant_name or "signed-in tenant", "errors": errors}
     if want_subs:
         output["subscriptions"] = subs
     if want_groups:
         output["management_groups"] = groups
-    # --json: pure JSON on stdout; the human-readable summary is suppressed so programmatic
-    # callers (SKILL.md flow included) can pipe stdout to a JSON parser without hitting the
-    # text preamble that otherwise prefixes the JSON block.
     if getattr(args, "json", False):
         print(json.dumps(output, indent=2))
         return 0
-    if tenant_name:
-        print("tenant: %s" % tenant_name)
-    print("tenant_id: %s" % tenant)
+    print("tenant: %s" % (tenant_name or "signed-in tenant"))
     label_suffix = " with roleAssignments/write" if writable_only else ""
     if want_subs:
         print("subscriptions%s (%d):" % (label_suffix, len(subs)))

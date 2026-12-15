@@ -75,7 +75,7 @@ The script never prints key values.
 | `preflight [--site S]` | env step via the bundled `scripts/dd-env.sh` (copied from `dd-aws-integration`): load and validate both keys, resolve `APP_BASE`, print a verdict |
 | `setup-keys [--site S]` | create the missing DD key pair through pup: check the session (logged in, key scopes, matching site), then create both keys directly with the authenticated session - no browser; the sign-in flow belongs to dd-account-setup |
 | `fetch-secretless [--site S]` | fetch the org's secretless federated-credential issuer+subject via the Datadog API, authenticated with DD_API_KEY + DD_APP_KEY (endpoint `POST /api/unstable/integration/azure/setup/secretless_auth/get_or_create_external_id`); same values the Datadog UI's "Terraform + Secretless Auth" dialog shows. `setup` auto-calls this when `--secretless` is passed without `--fed-issuer`/`--fed-subject` |
-| `discover [--tenant-id T] [--scope-type subscriptions\|management-groups\|both] [--writable-only] [--json]` | tenant (display name + ID) + subscriptions and/or management groups via `az` (with `--no-register`), best-effort per command; `--scope-type` restricts the listing to the type Phase 1 asked about first, `--writable-only` adds an ARM Permissions API probe at each candidate and keeps only the ones where the signed-in identity holds `Microsoft.Authorization/roleAssignments/write` (so the question's "top 3" are genuine fits). `--json` emits ONLY the JSON object on stdout so Phase 1 can pipe straight into a parser; without it the output includes a human-readable preamble before the JSON block |
+| `discover [--tenant-id T] [--scope-type subscriptions\|management-groups\|both] [--writable-only] [--json]` | tenant (display name) + subscriptions and/or management groups via `az` (with `--no-register`), best-effort per command; `--scope-type` restricts the listing to the type Phase 1 asked about first, `--writable-only` adds an ARM Permissions API probe at each candidate and keeps only the ones where the signed-in identity holds `Microsoft.Authorization/roleAssignments/write` (so the question's "top 3" are genuine fits). `--json` emits ONLY the JSON object on stdout so Phase 1 can pipe straight into a parser; without it the output includes a human-readable preamble before the JSON block |
 | `check-permissions --mode {quickstart\|terraform} --tenant-id T [--subscription-ids ...] [--management-group-names ...] [--lfo-management-group-names ...]` | probe the Graph operations and the role rights at every selected subscription and management group, with a self-deleting probe app - run it in Phase 1 right after the scope settles, **before** the log question; `setup` runs it again as the authoritative gate before any Terraform work. With log forwarding on, the LFO probes depend on mode: **quickstart** probes `roleDefinitions/write` + `roleAssignments/write` in the control-plane subscription (plus `roleAssignments/write` in each monitored subscription); **terraform** additionally probes `Microsoft.Resources/deployments/write + validate/action + read` at the LFO deployment's management-group scope |
 | `check-existing --tenant-id T [--client-id C] [--allow-existing] [--site S]` | reconcile local Terraform state with Datadog's registrations (`GET /api/v1/integration/azure`, which must return HTTP 200 - any other code is an error to surface, not "not connected") into one verdict, keyed on the tenant and app. `--allow-existing` turns the already-registered verdict into exit 4 (resume log forwarding only) instead of exit 3 (stop) |
 | `setup-backend --tenant-id T --subscription-id S [options]` | create the encrypted azurerm state backend and print the terraform backend block |
@@ -122,6 +122,19 @@ branch:
    **Specify subscriptions**. Discovery takes 20–60 seconds on a large tenant because it
    serially probes `Microsoft.Authorization/roleAssignments/write` at every candidate via the
    ARM Permissions API; users who already know the IDs should skip that wait.
+   - **Always name the tenant by its display name in user-facing text; never surface its UUID.**
+     The tenant GUID alone ("cc0b82f3-…505b") tells a human nothing about which Entra tenant
+     they're about to connect; a display name they recognise (`ddstaging`, `Datadog Prod`) lets
+     them catch an `az login` mistake before Phase 2 starts role-assigning. Workflow:
+     - Bind `TENANT_ID` once from `az account show --query tenantId -o tsv`. Use it as the
+       `--tenant-id <TENANT_ID>` arg of every `azure.py` subcommand. Treat it like a key:
+       never put it in an `AskUserQuestion` title/body/option, progress message, or status line.
+     - Take the display name from `discover --json`'s `tenant` field (Microsoft Graph →
+       `displayName` + default verified domain) and use *only that* in every user-facing
+       sentence about the tenant. The script falls back to `"signed-in tenant"` when Graph
+       returns nothing; use that literal rather than the UUID.
+     - `discover --json` deliberately does not echo the tenant UUID back, so there is no `tenant_id`
+       field in its output to accidentally interpolate into a question.
    - **Specify subscriptions** — ask one free-text question for the subscription IDs
      (comma-separated) and/or management group names (prefix each with `mg:`). Skip the
      remaining Phase 1 scope questions. Still run the **privilege gate** below as usual.

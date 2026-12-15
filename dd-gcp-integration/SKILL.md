@@ -218,12 +218,30 @@ projects` / `No, metrics and resource collection only` (the same order as the Az
 own log step). Log forwarding is always enabled on every monitored project or not at all -
 never on a subset - so the question names the whole scope. The pipeline runs continuously
 (Dataflow worker VMs, Pub/Sub, storage) and incurs GCP cost on top of Datadog ingestion - say
-that when asking, not after the run. On `Yes`, one pipeline host project forwards logs from
-many projects and folders (the same control-plane shape as Azure's LFO subscription), and the
-pipeline always runs in the **host project** (Phase 1's answer). What is asked next depends on
-the setup mode - detect it the same way Phase 2 does (a Terraform project in the working
-directory means the terraform-mode questions; anything else means quickstart, even if Phase 2
-later lets a Terraform-repo user pick quickstart - then only the region answer carries over):
+that when asking, not after the run.
+
+**Both setup modes handle logs** - never present log forwarding as terraform-only. The
+quickstart pyz sets up the full pipeline (Pub/Sub topic + DLQ, staging bucket, Secret Manager
+entry, log sinks on every monitored project and folder, Dataflow job) through
+`--enable-log-forwarding` on the same `setup` call. The one quickstart constraint is that the
+Dataflow job attaches to the host project's `default` network, so the chosen host must have
+one:
+
+- **The chosen host already has `default`** - say nothing special; `Yes, forward all logs` is a
+  plain quickstart extension of the existing run.
+- **The chosen host has no `default` network** - instead of a two-option question, offer four:
+  `Yes - re-pick a host project with a default network (quickstart)` (the preferred path when
+  `suggest-host` listed any `quickstart_pipeline_hosts` across the monitored scope - name them
+  in the body text), `Yes - switch to terraform mode and use the host's custom subnet`,
+  `No, metrics only (quickstart)`, `Other`. Do not claim terraform is the only way, and do not
+  add a `--logs-host-project` sub-option: the pyz refuses that flag on a fresh setup.
+
+On `Yes`, one pipeline host project forwards logs from many projects and folders (the same
+control-plane shape as Azure's LFO subscription), and the pipeline always runs in the **host
+project** (Phase 1's answer, possibly re-picked above). What is asked next depends on the setup
+mode - detect it the same way Phase 2 does (a Terraform project in the working directory means
+the terraform-mode questions; anything else means quickstart, even if Phase 2 later lets a
+Terraform-repo user pick quickstart - then only the region answer carries over):
 
 **Quickstart mode** (the default). The pyz runs the Dataflow job in the host project on the
 **default network** - no subnet is chosen, no network probe runs, no state backend is created

@@ -39,7 +39,7 @@ Load `## Known gaps` of the guide at the pinned revision; a failure that matches
 ### Claude runs
 
 ```bash
-GUIDE_REV=72e2521572c6d5287dd3e2b01a35704a00296a84
+GUIDE_REV=5d04e676726d37fc26f050439b85c0acaf34ccd7
 # The cache of the guide that the other k8s-otel sub-skills share; download it only when missing
 GUIDE_DIR="${TMPDIR:-/tmp}/dd-apm-guide-$GUIDE_REV"; mkdir -p "$GUIDE_DIR"
 G="$GUIDE_DIR/ADAPT-EXISTING-CONFIG.md"

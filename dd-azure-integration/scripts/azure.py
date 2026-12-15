@@ -1057,7 +1057,7 @@ def cmd_discover(args):
     for what, message in errors.items():
         print("warning: %s lookup failed (%s) - continuing without it" % (what, message.splitlines()[0] if message else "unknown"))
     if want_subs:
-        print("note: only subscriptions visible to this login in tenant %s are listed; a subscription in a" % tenant)
+        print("note: only subscriptions visible to this login in tenant %s are listed; a subscription in a" % (tenant_name or "signed-in tenant"))
         print("different tenant needs a re-login first: az login --tenant <tenant-id> (device code: add --use-device-code)")
     print(json.dumps(output, indent=2))
     return 0

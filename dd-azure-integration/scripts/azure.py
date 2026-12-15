@@ -81,7 +81,7 @@ KEY_SCOPES = ("api_keys_read", "api_keys_write", "org_app_keys_read", "org_app_k
 # Quickstart mode pyz artifacts. Same repo and path pattern the Datadog UI's "Add App Registration"
 # CLI dialog uses. Pinned to the same immutable commit as the LFO ARM template and verified by
 # SHA-256 before execution, so neither a branch push nor a compromised CDN can substitute code.
-QUICKSTART_PYZ_REF = "bb854e540eeae6b1f90fb9aef4273e72f37053ec"
+QUICKSTART_PYZ_REF = "8f2ef8192a489f7af941474e62d4872679219d41"
 QUICKSTART_APP_PYZ_URL = (
     "https://raw.githubusercontent.com/DataDog/integrations-management/"
     "%s/azure/integration_quickstart/dist/azure_app_registration_quickstart.pyz"
@@ -91,8 +91,8 @@ QUICKSTART_LFO_PYZ_URL = (
     "%s/azure/integration_quickstart/dist/azure_log_forwarding_quickstart.pyz"
 )
 QUICKSTART_PYZ_SHA256 = {
-    "azure_app_registration_quickstart.pyz": "09795ce30a677446f3a591a004f893ab22c680417dff46845596a5b26f59db27",
-    "azure_log_forwarding_quickstart.pyz": "6709c1e40a32c034a0c3f7a13d82a853e9a074192ca472ffcf8376926366d35c",
+    "azure_app_registration_quickstart.pyz": "5bfc35a46cb08f06d50dcd229dcfe0f134dfd17627986e0ff28aa3690d38fbac",
+    "azure_log_forwarding_quickstart.pyz": "046b3cb9868bf3ff54626e2f3ee413ca170f3b9093a057e86cf535ac3187e654",
 }
 QUICKSTART_APP_WORKFLOW_TYPE = "azure-app-registration-setup"
 QUICKSTART_LFO_WORKFLOW_TYPE = "azure-log-forwarding-setup"

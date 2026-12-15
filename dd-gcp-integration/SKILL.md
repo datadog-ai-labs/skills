@@ -129,28 +129,41 @@ the registration) would run against the wrong org.
 
 Ask in up to two `AskUserQuestion` calls, skipping any value the user already supplied. A
 question allows two to four options and adds a free-text **Other** choice automatically; never
-add your own "Other" option, which renders with no place to type. If the user does not know the
-project or folder ids, run discovery first and use what it lists as the options:
+add your own "Other" option, which renders with no place to type.
+
+**First, ask about the monitoring granularity** - this is one question, not two:
+
+- **Monitoring scope:** `Monitor at the folder level or the project level?` Options:
+  `Folder level (recommended) - folder IAM is inherited, so projects added to the folder later
+  get monitored automatically, and a single scope decision covers whole environments` /
+  `Project level - pick specific projects`.
+
+Then run the matching discovery and ask for the ids:
 
 ```bash
-python3 -I -B <skill>/scripts/gcp.py discover projects --scope monitored
 python3 -I -B <skill>/scripts/gcp.py discover folders
+python3 -I -B <skill>/scripts/gcp.py discover projects --scope monitored
 ```
 
-First collect the monitored scope in one call:
+Show at most three options plus the auto-added **Other** - never split the choices across two
+questions. If the discovery turns up more than three items, name the three that look most
+relevant (prefer ones whose id reads as production - e.g. `prod`, `platform`, `main` - otherwise
+the first three listed), and tell the user in the question body that **Other** lets them paste
+a comma-separated list of ids for anything else (whether or not it appeared in the discovery).
+Show the full list as text above the question so the user can see what to paste.
 
-- **Monitored projects:** `Which projects should Datadog monitor?` Set `multiSelect: true`.
-  Options: the projects `discover projects --scope monitored` listed - a single-option confirm
-  when there is exactly one, split across two questions of at most four options each when there
-  are five to eight, and past eight a plain paste-in request for the comma-separated ids (show
-  the list as text - a question cannot hold it). Choose Other to type ids the list did not
-  include. Each id must be a GCP project id (lowercase letters, digits, hyphens); if any is not,
-  name the invalid entries and ask the projects question again.
-- **Folders:** `Should Datadog also monitor any folders in addition to projects?` Options:
-  `Projects only` (no folder ids - the common case), `Also folders` (choose Other and type the
-  comma-separated folder ids, such as `111,222`). On `Also folders`, expand them first
+- **Folder level:** `Which folders should Datadog monitor?` Set `multiSelect: true`. Options:
+  up to three folders from `discover folders` (format `name (id)`, e.g. `prod (111)`), plus
+  **Other** - paste a comma-separated list of folder ids (such as `111,222`). Each id must be
+  numeric; if any is not, name the invalid entries and re-ask. Expand the chosen folders first
   (`discover expand-folders --folders 111,222`) and pass the printed `project_ids` as
-  `--projects` **in addition to** `--folders`, as described below.
+  `--projects` **in addition to** `--folders`: folder-level IAM is inherited, but API enablement
+  is per-project, so the expanded list is what enables the APIs in each project.
+- **Project level:** `Which projects should Datadog monitor?` Set `multiSelect: true`. Options:
+  up to three projects from `discover projects --scope monitored` (lowercase id, e.g.
+  `acme-prod`), plus **Other** - paste a comma-separated list of project ids. Each id must be a
+  GCP project id (lowercase letters, digits, hyphens); if any is not, name the invalid entries
+  and re-ask.
 
 Then, once those answers are available, probe which monitored projects can also host the
 log-forwarding pipeline (read-only, under the gcloud CLI session; skip it only when metrics alone
@@ -167,21 +180,21 @@ quickstart's Dataflow job can run on, so those projects can host the pipeline in
 (Compute Engine API off, no access) cannot be suggested - ask without the hint for it. This skill
 never creates a network for the user; picking a host that has one is the user's choice.
 
-- **Host project:** `Which project should host the Datadog service account?` Options: the
-  monitored projects chosen earlier when they number three or fewer, plus `A separate project
-  outside the monitored scope` (choose Other and type its id); with more than three monitored
-  projects, use `A monitored project` and `A separate project outside the monitored scope`,
-  each with the id typed in Other. **Suggest the pipeline hosts first**: list the
-  `quickstart_pipeline_hosts` projects (or the terraform ones in terraform mode) as the leading
-  options, labeled for what they add - e.g. `acme-prod (has a default network - can also host
-  the log pipeline)` - then the other monitored projects, and let the user pick any of them:
-  a project without a usable network is still a fine host for metrics-only. A typed id must be
-  a GCP project id; if it is not, name what was wrong and ask the host-project question again.
-  **In quickstart mode the host project must be one of the monitored projects** (or inside a
-  selected folder): the Datadog UI's "Default project" is chosen from the selection, and the
-  service account gets its `roles/browser` grant there - a host outside the scope only works
-  in `--mode terraform`, so when the cwd is not a Terraform project and the user names an
-  outside host, say so and ask for a monitored one.
+- **Host project:** `Which project should host the Datadog service account?` Call the
+  candidates "monitored projects" - in folder-level mode those are the project ids
+  `discover expand-folders` returned, in project-level mode they are the ids the user picked.
+  Options: show at most three `quickstart_pipeline_hosts` from `suggest-host` first (or
+  `terraform_pipeline_hosts` in terraform mode), labeled for what they add - e.g.
+  `acme-prod (has a default network - can also host the log pipeline)` - plus **Other** -
+  paste any monitored project id, or any id outside the scope in terraform mode. When nothing
+  qualifies as a pipeline host, show up to three monitored projects without the hint and let
+  the user pick any of them: a project without a usable network is still a fine host for
+  metrics-only. A typed id must be a GCP project id; if it is not, name what was wrong and
+  re-ask. **In quickstart mode the host project must be one of the monitored projects** (or
+  inside a selected folder): the Datadog UI's "Default project" is chosen from the selection,
+  and the service account gets its `roles/browser` grant there - a host outside the scope only
+  works in `--mode terraform`, so when the cwd is not a Terraform project and the user names
+  an outside host, say so and ask for a monitored one.
 - **Pipeline host with no network (with log forwarding on):** when the user wants logs and the
   chosen host has no network with subnets, say so right away and re-ask with the options that
   exist - a monitored pipeline host from `suggest-host`, an already-registered setup pointing

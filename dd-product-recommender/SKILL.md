@@ -169,6 +169,7 @@ detected. If the whole repo turns up little or nothing instrumentable, note that
    | Source Map Uploads | a JS frontend with a bundler/minifier |
    | Real User Monitoring (RUM) / Error Tracking (mobile) | a mobile app |
    | LLM Observability | an LLM/AI library in use |
+   | AI Guard | an LLM/AI library in use |
    | Database Monitoring | a database |
    | Serverless Monitoring | serverless (Lambda/Vercel/Cloud Run/Azure Functions) |
    | Network Device Monitoring | SNMP / physical network devices |
@@ -382,6 +383,10 @@ Auto-instrumentation matrix (Python unless noted):
 
 Also auto-supported (Python): Claude Agent SDK, Strands Agents, vLLM.
 
+When an LLM/AI library is present and the user's goal involves runtime AI/LLM security (prompt
+injection, jailbreaks, guardrails, or unsafe tool calls), **AI Guard** leads the recommendation
+(paired with LLM Observability).
+
 ### Networking → NDM vs CNM (Situational)
 - **SNMP / physical or virtual network devices** (routers, switches, firewalls) → **Network Device
   Monitoring**. Hints: `snmp.d/conf.yaml`, device IPs/OIDs, `community_string`, NetFlow config.
@@ -481,6 +486,7 @@ surface, or an LLM goal with no LLM library, must **not** lead with the cloud/LL
 | Intent signal in user language | Anchor product | Tier | Confidence |
 |---|---|---|---|
 | AI / LLM / GenAI / prompts / agents / tokens | **LLM Observability** | defining | well-established |
+| prompt injection / jailbreaks / AI security / LLM guardrails | **AI Guard** | defining | well-established |
 | security / SIEM / threat detection / compliance | **Cloud SIEM** | defining | well-established |
 | cloud posture / misconfig / CSPM / DevSecOps | **Cloud Security Management** | defining | well-established |
 | network devices / SNMP / switches / routers / NetFlow | **Network Device Monitoring** | defining | well-established |
@@ -496,7 +502,9 @@ shift decisively to the security suite: lead with Cloud SIEM + Cloud Security Ma
 Code Security / App & API Protection / Workload Protection per the specific signal. If there is **no
 cloud SDK / IaC / centralized-log surface** in the code, do not lead with SIEM/CSPM; lead with the
 *code-level* security products that are supported (**Code Security** for SAST/SCA, **App & API
-Protection** for a public API), and name SIEM/CSPM only as conditional adds.
+Protection** for a public API), and name SIEM/CSPM only as conditional adds. When the security goal
+specifically targets runtime LLM protection (prompt injection, jailbreaks, or guardrails) and the
+codebase uses an LLM library, lead with **AI Guard** instead of SIEM/CSPM.
 
 ### Intent without a supporting stack (the mismatch rule)
 
@@ -527,7 +535,9 @@ Foundation (Infra / Logs / APM) is assumed beneath all of these — name it brie
 **AI / LLM observability** — confidence: well-established
 - Triggers: LLM, GenAI, AI app, chatbot, agent, RAG, prompt, token usage, model latency/cost; an LLM
   client library in the stack.
-- Lead (defining): **LLM Observability**.
+- Lead (defining): **LLM Observability**, or **AI Guard** (ahead of LLM Observability and generic
+  security products) when the goal is runtime LLM security (prompt injection, jailbreaks,
+  guardrails, or unsafe model/tool actions) and an LLM library is in the stack.
 - Strong adds: **APM** + **Log Management**.
 - Do NOT add RUM / DBM / Source Maps unless independently signaled.
 
@@ -618,6 +628,8 @@ Foundation (Infra / Logs / APM) is assumed beneath all of these — name it brie
   → consolidation play (foundation + long-tail).
 - "wants observability into an LLM/AI application"
   → LLM Observability (+ APM + Logs).
+- "wants to protect an LLM/AI application from prompt injection, jailbreaks, or unsafe model/tool actions"
+  → AI Guard (+ LLM Observability).
 - "wants to proactively monitor uptime and key user flows / core web vitals"
   → Synthetics + RUM.
 
@@ -698,6 +710,7 @@ refers to it by another name.
 | Canonical name | Commonality | Aliases / how it shows up |
 |---|---|---|
 | **LLM Observability** | niche | LLM Obs, LLMObs, AI/GenAI observability, prompt/model monitoring, token & cost tracking |
+| **AI Guard** | niche | AI Firewall, LLM security, prompt injection protection, jailbreak detection, AI guardrails |
 
 **Service management**
 | Canonical name | Commonality | Aliases / how it shows up |

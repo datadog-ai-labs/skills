@@ -7,10 +7,12 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import io
 import json
 from pathlib import Path
+import sys
 import threading
 
 import pytest
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "dd-instrument-ai-guard" / "scripts"))
 import _mcp_http as http_mod
 import ai_guard_mcp as mod
 

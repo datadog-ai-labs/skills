@@ -41,11 +41,7 @@ Copy these steps into your reply and tick them off as you go. Resolve `<SKILL_DI
    - Exit `6` (tool unavailable): tell the user that `ai_guard_onboarding` is not available for their organization (AI Guard agentic onboarding may not be enabled for this org, or the org may have compliance restrictions such as HIPAA).
    - Exit `8` (transport/protocol error): report the network or server error and ask the user to retry once connectivity is restored.
 
-3. **Inspect the project against the live schema.** Read the `description` and `inputSchema` printed in Step 2 carefully. Inspect the target's dependency manifests, application entry points, LLM client imports/calls, existing Datadog tracer / LLM Observability configuration, and deployment configuration (Kubernetes manifests, Dockerfile, Compose, ECS task definitions, etc.) to determine every required and applicable optional argument:
-   - Follow every rule and enum in the returned `inputSchema` descriptions verbatim.
-   - Never guess `ddServiceName` or `ddEnv`: pass them only when the codebase explicitly sets them.
-   - Never invent a generic `repoName` like `"app"` unless the project configuration confirms it.
-   - When a required fact (such as deployment environment or whether a tracer is injected externally) cannot be determined from the repository, ask the user before calling the tool.
+3. **Inspect the project against the live schema.** Read the `description` and `inputSchema` returned in Step 2, then inspect the target repository (manifests, code, existing Datadog configuration, and deployment files) to populate every required and applicable optional argument according to the schema's descriptions and enums. If a required value cannot be determined from the repository, ask the user before calling the tool.
 
 4. **Retrieve project-specific setup instructions.** Send the JSON arguments object on stdin (never embed secrets):
 
@@ -64,7 +60,7 @@ Copy these steps into your reply and tick them off as you go. Resolve `<SKILL_DI
 
 ```text
 AI Guard: configured | blocked (<reason>)
-Target: <language> on <deploymentEnvironment> (<service or repo>)
+Target: <language> on <deployment environment> (<target>)
 Changed: <files, or none>
 Checks: <build/test checks run, and any remaining user steps such as deploying or confirming traces in Datadog AI Guard>
 ```

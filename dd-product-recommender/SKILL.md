@@ -708,7 +708,7 @@ refers to it by another name.
 | Canonical name | Commonality | Aliases / how it shows up |
 |---|---|---|
 | **LLM Observability** | niche | LLM Obs, LLMObs, AI/GenAI observability, prompt/model monitoring, token & cost tracking |
-| **AI Guard** | niche | AI Firewall, LLM security, prompt injection protection, jailbreak detection, AI guardrails, `DD_AI_GUARD_ENABLED` |
+| **AI Guard** | niche | AI Firewall, LLM security, prompt injection protection, jailbreak detection, AI guardrails |
 
 **Service management**
 | Canonical name | Commonality | Aliases / how it shows up |

@@ -2,12 +2,11 @@
 name: dd-nebius-integration
 description: Connect a Nebius Cloud tenant to Datadog so its log streams — Kubernetes, PostgreSQL, Compute, applications, MLflow, and more — are collected through the Datadog Nebius Cloud integration. Creates the Nebius service account and keys the integration needs, and registers and verifies the integration. Use when the user wants to collect Nebius Cloud logs, connect a Nebius tenant to Datadog, or set up or repair the Datadog Nebius Cloud integration.
 metadata:
-  version: "1.1.0"
+  version: "1.3.0"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,nebius,integration,logs,cloud
   alwaysApply: "false"
-  tools: pup,python3,nebius
 ---
 
 # Datadog Nebius Cloud Integration
@@ -98,25 +97,31 @@ Use this when `nebius` is not installed, or when the script reports
 CLI for macOS and Ubuntu; on other systems, point the user to
 https://docs.nebius.com/cli/install or to Cloud Shell in the Nebius web console.
 
-1. **Install.** Explain that the official installer downloads and runs a remote
-   script, and ask before running it:
+1. **Install.** Explain that this downloads and installs the CLI binary Nebius
+   publishes (the same source the official installer uses), and ask before
+   running it:
 
    ```bash
-   curl -sSL https://artifacts.nebius.cloud/cli/install.sh | bash
+   python3 <SKILL_DIR>/scripts/setup.py --install-cli
    ```
 
-2. **Reload and verify.** The installer updates the shell profile, so restart
-   the terminal or run `exec -l $SHELL`, then confirm with `nebius version`.
-   If `nebius` is still not found in the agent's shell, use the path the
-   installer printed or ask the user to start a new session.
-3. **Authenticate.** `nebius profile create` writes local configuration and
+   Use the skill's installer, not Nebius's
+   `curl -sSL https://artifacts.nebius.cloud/cli/install.sh | bash`: agent
+   sessions commonly block `curl`, so the official command is refused even
+   when the user approves it. The skill's installer needs no root privileges,
+   is a no-op when the CLI is already present, and installs to
+   `~/.nebius/bin/nebius` — which `setup.py` finds by itself, so no shell
+   reload is needed to continue. For the user's own terminal, the PATH line is
+   `export PATH="$HOME/.nebius/bin:$PATH"`.
+
+2. **Authenticate.** `nebius profile create` writes local configuration and
    opens a browser federation login. Run it on the user's behalf in this
    session, supplying the defaults directly as arguments (profile name,
    endpoint `api.nebius.cloud`, federation endpoint `auth.nebius.com`, and
    the tenant and project to integrate); the user only completes the browser
    federation login it opens. `nebius profile list` should then show the new
    profile as `[default]`.
-4. Continue with the workflow below.
+3. Continue with the workflow below.
 
 If profile authentication is missing or expired later, run `nebius profile
 create` again on the user's behalf, as above.
@@ -143,8 +148,8 @@ Then ask once with the host's native selector:
 ## Workflow
 
 ```
-- [ ] 1. Preflight: pup >= 2, fresh `pup auth login` completed (org selected in the browser), python3 >= 3.9, nebius on PATH with a profile
-- [ ] 2. Gather log streams and account tags (one form)
+- [ ] 1. Preflight: pup >= 2, fresh `pup auth login` completed (org selected in the browser), python3 >= 3.9, nebius installed (on PATH or at `~/.nebius/bin/nebius`) with a profile
+- [ ] 2. Gather log streams (two multi-select questions) and account tags (one question) in one form
 - [ ] 3. One approval question
 - [ ] 4. Run setup.py; handle the result per "Results"
 - [ ] 5. Start verify_logs.py in the background; tell the user
@@ -152,14 +157,33 @@ Then ask once with the host's native selector:
 ```
 
 1. **Preflight.** Complete [Phase 0: Preflight](#phase-0-preflight).
-2. **Gather.** Use one interactive question form to gather any of these values
-   not already supplied by the user:
+2. **Gather.** Make one `AskUserQuestion` call whose `questions` array holds
+   the three questions below, skipping any value the user already supplied.
+   A question allows two to four options and adds a free-text **Other** choice
+   automatically; never add your own "Other" option, which renders with no
+   place to type.
 
-   - **Log streams:** allow multiple selections from `nebius-cloud-kubernetes`,
-     `nebius-cloud-postgresql`, `nebius-cloud-compute`,
-     `nebius-cloud-applications`, `nebius-cloud-mlflow`, and `default`.
-   - **Account tags (optional):** `key:value` tags to add to this account's
-     data, such as `team:infra`; no spaces. Leave empty for none.
+   - **Log streams, question 1:** `Which infrastructure log streams should
+     Datadog collect?` Set `multiSelect: true`. Options, one per stream:
+     `nebius-cloud-kubernetes`, `nebius-cloud-compute`,
+     `nebius-cloud-postgresql`.
+   - **Log streams, question 2:** `Which application and other log streams
+     should Datadog collect?` Set `multiSelect: true`. Options, one per
+     stream: `nebius-cloud-applications`, `nebius-cloud-mlflow`, `default`
+     (uncategorized logs).
+
+     The six streams do not fit in one question, so they are split in two.
+     Recommend selecting all of them. Pass the union of both answers to
+     `--streams`. If the union is empty, ask both stream questions again.
+   - **Account tags:** `Which tags should Datadog add to this account's data?
+     Pick suggestions, or choose Other and type your own as key:value,
+     separated by commas or spaces.` Set `multiSelect: true`. Options: `No
+     tags`, `env:prod`, `env:staging`. The tag list is the selected
+     suggestions plus every tag in the free-typed Other answer, split on
+     commas and spaces. `No tags` alone means no tags. Each tag must be
+     `key:value` with a non-empty key and value and no spaces or commas, for
+     example `team:infra`; if any is not, name the invalid entries and ask
+     the tags question again before approval.
 
    Everything else is fixed and must not be asked about:
 
@@ -198,7 +222,8 @@ Then ask once with the host's native selector:
      --streams "<COMMA_SEPARATED_STREAM_IDS>"
    ```
 
-   Append `--account-tags <key:value>` once per account tag the user supplied.
+   Append `--account-tags <key:value>` once per account tag the user supplied,
+   for example `--account-tags env:prod --account-tags team:infra`.
    Pup uses its default session; if the user selected a named Pup organization
    session, run the command with the `DD_ORG` environment variable set to that
    session's name.
@@ -228,6 +253,9 @@ The script prints one JSON object. Report every returned warning to the user.
 - `invalid_streams` → the selection was empty or named an unsupported stream;
   the supported streams are in `error.details.supported_streams`. Gather the
   streams again and rerun.
+- `invalid_account_tags` → a tag was not `key:value` or contained spaces or
+  commas; the rejected tags are in `error.details.invalid_tags`. No writes
+  were made. Show them, ask the tags question again, and rerun.
 - `datadog_tenant_already_registered` or `datadog_account_mismatch` → no Nebius
   writes were made. Show the `name` and `enabled_services` of
   `error.details.existing_account`. The script never updates or replaces a

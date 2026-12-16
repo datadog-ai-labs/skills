@@ -2,7 +2,7 @@
 name: onboarding-summary-otel
 description: Generate the DDOT (Datadog OpenTelemetry) onboarding report for a Docker Compose application - the status of every rule of Datadog's guide for coding agents (applied, already satisfied, skipped, blocked), the per-service evidence of each signal, the placeholders and workarounds left, how to roll back, and deep links into Datadog. Only use after the docker-otel adapt-otel, and verify-otel or troubleshoot-otel, have run.
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,apm,docker,docker-compose,opentelemetry,otel,ddot,onboarding,summary
@@ -41,7 +41,7 @@ Fill in every value from the recorded output. Don't leave a placeholder unfilled
 
 **DDOT onboarding of `<COMPOSE_PROJECT>`**
 
-DDOT SDKs are in Preview, and the DDOT Collector is in Public Preview.
+<The statuses of the DDOT components used, from `## Instructions for coding agents` of the guide>
 
 **Rules** (guide revision `<GUIDE_REV>`, rules that `### Run the OpenTelemetry Collector outside Kubernetes` selects)
 
@@ -66,12 +66,13 @@ The failures that the baseline of `adapt-otel` Step 1 recorded before the change
 
 **Run and roll back**
 - Run with DDOT: `docker compose -f <COMPOSE_FILE> -f docker-compose.ddot.yml up -d`
-- Roll back: `docker compose -f <COMPOSE_FILE> up -d`. The DDOT SDK is a configuration of the Datadog SDK, which then sends its telemetry to the Datadog Agent again
+- Roll back: `docker compose -f <COMPOSE_FILE> up -d`, with what the rollback restores, from `### Roll out and roll back in Docker Compose`
 
 **Left to do**
 - Placeholders to fill: `<list>`
 - Workarounds commented in the files, to remove once fixed: `<setting>: <issue>`, such as `DD_OTELCOLLECTOR_CONVERTER_FEATURES=pprof,zpages` (OTEL-3513)
-- Unverified estimates to confirm: the memory of the DDOT SDK Java agent, when a Java service gained one
+- Unverified estimates to confirm: the memory of the DDOT SDK Java agent (**Memory** of S-09), when a Java service gained one
+- Untested settings to confirm: `DD_TRACE_REMOVE_INTEGRATION_SERVICE_NAMES_ENABLED` on a Go service (O-06), with what `verify-otel` saw
 
 ---
 

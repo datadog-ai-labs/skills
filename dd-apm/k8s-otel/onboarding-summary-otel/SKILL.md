@@ -41,7 +41,7 @@ Fill in every value from the recorded output. Don't leave a placeholder unfilled
 
 **DDOT onboarding on `<K8S_CLUSTER_NAME>`**
 
-DDOT SDKs are in Preview, the DDOT Collector deployed by the OpenTelemetry Operator is in Public Preview, and the DDOT Full Host Profiler, when installed, is in Limited Availability.
+DDOT SDKs are in Preview, the DDOT Collector deployed by the OpenTelemetry Operator is in Public Preview, and the DDOT Full-Host Profiler, when installed, is in Limited Availability.
 
 **Rules** (guide revision `<GUIDE_REV>`)
 

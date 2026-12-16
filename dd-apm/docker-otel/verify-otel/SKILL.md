@@ -17,7 +17,7 @@ metadata:
 ## Triggers
 
 Invoke this skill when:
-- `adapt-otel` of the `docker-otel` path finished, and the services run with the override file (`docker-compose.ddot.yml`)
+- `adapt-otel` of the `docker-otel` path finished, and the services run with its changes (`docker-compose.ddot.yml`, or the observability overlay edited in place)
 - The user asks to check that the OpenTelemetry telemetry of a Docker Compose application reaches Datadog
 
 Do NOT invoke this skill if:
@@ -46,7 +46,7 @@ awk -v h="## Verify and report" '/^## /{p=($0==h)} p' "$GUIDE_DIR/ADAPT-EXISTING
 
 | Variable | How to resolve |
 |---|---|
-| `COMPOSE` | The Compose command that runs the migrated application: `docker compose -f <COMPOSE_FILE> -f docker-compose.ddot.yml` |
+| `COMPOSE` | The Compose command that runs the migrated application: `docker compose -f <COMPOSE_FILE> -f <OVERRIDE_FILE>` (`OVERRIDE_FILE` of `adapt-otel`) |
 | `SERVICES` | The services that `adapt-otel` switched, with their `ROLLOUT_TIME` (`docker inspect -f '{{.State.StartedAt}}' <CONTAINER>`) |
 | `ENV` | `deployment.environment.name` of the services (C-11) |
 | `DD_SITE` | The site of the DDOT Collector |
@@ -127,25 +127,26 @@ pup logs search --storage indexes --query "env:<ENV> service:<SERVICE_NAME>" --f
 pup metrics query --query "avg:<RUNTIME_METRIC>{service:<SERVICE_NAME>,env:<ENV>}" --from 10m | jq -r '.data.series[]?.scope'
 ```
 
-The Logs Search API allows 10 requests per 10 seconds: pause between the queries of several services. Check `service`, `env`, and `version` on each signal, and that the container logs carry the same `service` as the traces: without the Docker labels `com.datadoghq.tags.*` or `DD_SERVICE`, the Datadog Agent names them after the image. For runtime metrics, the name tells the transport for most languages: `jvm.memory.used` and `v8js.memory.heap.used` came over OTLP, `runtime.python.*` and `runtime.dotnet.*` through DogStatsD. The DDOT SDK for Go sends OpenTelemetry names, such as `go.goroutine.count`, over OTLP only when the application imports `ddtrace/opentelemetry/metric`, and `runtime.go.*` through DogStatsD otherwise (S-07).
+The Logs Search API allows 10 requests per 10 seconds: pause between the queries of several services. Check `service`, `env`, and `version` on each signal, and that the container logs carry the same `service` as the traces: without the Docker labels `com.datadoghq.tags.*` or `DD_SERVICE`, the Datadog Agent or the DDOT Collector names them after the image. Check that the list of services has only the expected ones: `gorm.db` or `mysql.db` next to a Go service means `DD_TRACE_REMOVE_INTEGRATION_SERVICE_NAMES_ENABLED` is missing (`adapt-otel` Step 3). For JSON logs, check that `message` isn't empty, and that the level and the `trace_id` are parsed. For runtime metrics, the name tells the transport for most languages: `jvm.memory.used` and `v8js.memory.heap.used` came over OTLP, `runtime.python.*` and `runtime.dotnet.*` through DogStatsD. The DDOT SDK for Go sends OpenTelemetry names, such as `go.goroutine.count`, over OTLP only when the application imports `ddtrace/opentelemetry/metric`, and `runtime.go.*` through DogStatsD otherwise (S-07).
 
 ERROR: the service is missing — wait a few minutes and send traffic again; then `troubleshoot-otel`.
-ERROR: traces arrive but not the logs — check that a Datadog Agent collects the container logs: the DDOT SDKs don't export the logs of the usual logging libraries over OTLP in Java, Go, and Node.js (S-10).
+ERROR: traces arrive but not the logs — check that a Datadog Agent or the DDOT Collector collects the container logs: the DDOT SDKs don't export the logs of the usual logging libraries over OTLP in Java, Go, and Node.js (S-10). When the DDOT Collector collects them, the logs written before its receiver for a new container started are missing with `start_at: end`: go to `troubleshoot-otel`.
+ERROR: the container logs have an empty `message` — a parsed `log` attribute, such as the `log` object of Spring Boot's ECS format: go to `troubleshoot-otel`.
 
 ---
 
 ## Step 5: No duplicates
 
-- **One trace tree per request:** group the spans of each service by Datadog APM operation name and `@otel.library.name`. Two libraries for one kind of call, such as `okhttp.request` and `http.client.request` in Java, means an upstream instrumentation library and the DDOT SDK both instrument it.
-- **One copy of each log line** (S-10): the Datadog Agent collects the standard output, so OTLP logs (`@otel.scope.name:*`) of the same lines are copies. The DDOT SDKs for Java and Go run with `DD_LOGS_OTEL_ENABLED=true` and export only the OpenTelemetry Logs API logs: not copies of the standard output. Python and .NET also export `logging` and `ILogger` logs: they need `DD_LOGS_OTEL_ENABLED=false`.
+- **One trace tree per request:** group the spans of each service by Datadog APM operation name and `@otel.library.name`, and by `@component` for Java: the spans of `dd-java-agent` have no `otel.library.name`. Two libraries for one kind of call, such as `okhttp.request` and `http.client.request` in Java, means an upstream instrumentation library and the DDOT SDK both instrument it. Two server spans for each request in Go, `component:net/http` (resource `GET`, no route) above the framework's span, means Orchestrion weaves `net/http` or `orchestrion/all/v2` next to the framework integration (`adapt-otel` Step 3). In Java, `spring.handler` spans with `span.kind: server` under `servlet.request` are expected with `dd-java-agent` 1.69.1 and the OpenTelemetry semantics: the Datadog connector then computes `trace.spring.handler.hits` next to `trace.servlet.request.hits`; report it, don't fix it.
+- **One copy of each log line** (S-10): the Datadog Agent or the DDOT Collector collects the standard output, so OTLP logs (`@otel.scope.name:*`) of the same lines are copies. The logs that the DDOT Collector reads have the scope `.../receiver/filelogreceiver`: leave them out of the check. The DDOT SDKs for Java and Go run with `DD_LOGS_OTEL_ENABLED=true` and export only the OpenTelemetry Logs API logs: not copies of the standard output. Python and .NET also export `logging` and `ILogger` logs: they need `DD_LOGS_OTEL_ENABLED=false`.
 - **No metric series reported twice**, by the DDOT Collector and by the Datadog Agent, for the same container.
 
 ### Claude runs
 
 ```bash
-DD_SITE=<DD_SITE> pup traces search --query "env:<ENV> service:<SERVICE_NAME> @span.kind:client" --from <ROLLOUT_TIME> --limit 200 \
-  | jq -r '.data[]?.attributes | "\(.operation_name) \(.custom.otel.library.name // "-")"' | sort | uniq -c
-DD_SITE=<DD_SITE> pup logs search --storage indexes --query "env:<ENV> service:<SERVICE_NAME> @otel.scope.name:*" --from <ROLLOUT_TIME> --limit 50 \
+DD_SITE=<DD_SITE> pup traces search --query "env:<ENV> service:<SERVICE_NAME> @span.kind:(client OR server)" --from <ROLLOUT_TIME> --limit 200 \
+  | jq -r '.data[]?.attributes | "\(.custom.span.kind // "-") \(.operation_name) \(.custom.otel.library.name // .custom.component // "-")"' | sort | uniq -c
+DD_SITE=<DD_SITE> pup logs search --storage indexes --query "env:<ENV> service:<SERVICE_NAME> @otel.scope.name:* -@otel.scope.name:*filelogreceiver" --from <ROLLOUT_TIME> --limit 50 \
   | jq -r '[.data[]?] | "\(length) OTLP logs"'
 ```
 

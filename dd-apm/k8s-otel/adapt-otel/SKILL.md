@@ -190,7 +190,7 @@ Starting point: `none`, `upstream OpenTelemetry`, `Datadog SDK`, or `mixed` (fro
 | Component | Found where | Version | Owner |
 |---|---|---|---|
 
-If the cluster has no OpenTelemetry Collector, no OpenTelemetry Operator, and no Datadog Agent, and the user wants them installed: read `.claude/skills/dd-apm/k8s-otel/install-otel/SKILL.md`, then come back to Step 2 for the applications. When the cluster already runs a Datadog Agent and needs an OpenTelemetry Collector, `install-otel` refuses it: this skill deploys the OpenTelemetry Collector that C-14 chooses (Step 3, `Deploy the receiver of C-14`).
+If the cluster has no OpenTelemetry Collector, no OpenTelemetry Operator, and no Datadog Agent, and the user wants them installed: read `.claude/skills/dd-apm/k8s-otel/install-otel/SKILL.md`, then come back to Step 2 for the applications. When the cluster already runs a Datadog Agent and needs an OpenTelemetry Collector, `install-otel` installs nothing (existing setup): this skill deploys the OpenTelemetry Collector that C-14 chooses (Step 3, `Deploy the receiver of C-14`).
 
 ---
 

@@ -175,7 +175,7 @@ An installation made earlier with another release of the installer can run older
 
 **`gitops`** — don't run the script: the next sync could revert or conflict with it. Read `## Install without the \`install\` script` of `INSTALL.md`, write the same installation into the repository that owns the cluster components, with `eventCollection.collectKubernetesEvents: true` in its `DatadogAgent`, as the reference does, with the API key referenced from a Secret that the repository's secret mechanism creates, and deliver it through that repository's review and sync. When another team owns that repository, report the installation as `blocked` for that owner, with the changes needed.
 
-ERROR: the script stops on a conflict check — read its message. An existing operator means an existing setup: use `adapt-otel`.
+If the script stops on a conflict check, read its message. An existing operator means an existing setup: skip Step 4, and exit as in `## Done` (existing setup), with what the message says the script did before it stopped. Any other conflict is an error: report its message.
 
 ---
 
@@ -222,7 +222,7 @@ ERROR: pods in `CrashLoopBackOff` or `Pending` — `kubectl describe pod` and `k
 
 ## Done
 
-**Existing setup:** exit successfully when the Prerequisites found an OpenTelemetry or Datadog resource or CRD. Report `existing setup, nothing installed`, with the components found (the resource types, CRDs, and namespaces from the Prerequisites), and ask the user whether to proceed to `.claude/skills/dd-apm/k8s-otel/adapt-otel/SKILL.md`, which adapts them. If they decline, tell them that nothing was changed on the cluster.
+**Existing setup:** exit successfully when the Prerequisites found an OpenTelemetry or Datadog resource or CRD, or the script stopped on an existing operator (Step 3). Report `existing setup, nothing installed`, with the components found (the resource types, CRDs, and namespaces from the Prerequisites), and ask the user whether to proceed to `.claude/skills/dd-apm/k8s-otel/adapt-otel/SKILL.md`, which adapts them. If they decline, tell them that nothing was changed on the cluster.
 
 **Installation:** otherwise, exit when ALL of the following are true:
 - [ ] The user approved the installation (Step 1)

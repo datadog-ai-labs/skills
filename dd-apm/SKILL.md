@@ -3,7 +3,7 @@ name: dd-apm
 description: APM - install, onboard, instrument, enable, set up, configure, traces, services, dependencies, performance analysis, Data Streams Monitoring (DSM), queue lag, pipeline latency, OpenTelemetry instrumentation (OTel, OTLP, DDOT SDKs, OpenTelemetry Operator). Use for any request involving Datadog APM setup, instrumentation (SSI, ddtrace, OpenTelemetry, agent install), or analysis.
 alwaysApply: true
 metadata:
-  version: "1.5.2"
+  version: "1.6.0"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,apm,tracing,dsm,data-streams,performance,distributed-tracing,dd-apm,install,onboarding,instrumentation,ssi,agent,opentelemetry,otel,ddot
@@ -34,7 +34,7 @@ Both continue with `.claude/skills/dd-apm/k8s-otel/verify-otel/SKILL.md`, `troub
 > **Common wrong approaches that LOOK like they work but silently fail:**
 > - Removing an OpenTelemetry SDK from the application so that SSI works — ask the user first: they may want to keep OpenTelemetry, and this path keeps it.
 > - Enabling SSI for the workloads that the OpenTelemetry Operator instruments — each of their pods needs the `admission.datadoghq.com/enabled: "false"` label (a label, not an annotation, with the value in quotes), or it gets two SDKs.
-> - Turning on the Datadog Agent's Kubernetes collection (kube-state-metrics core check, events, logs, process collection) next to OpenTelemetry Collectors that already collect the same data — it's collected twice. Follow the guide's Datadog Agent rules (A-xx).
+> - Turning on the Datadog Agent's Kubernetes collection (kube-state-metrics core check, orchestrator explorer, logs) next to OpenTelemetry Collectors that already collect the same data — it's collected twice. Keep the Kubernetes events in the Datadog Agent, and keep process collection when the user uses it: the OpenTelemetry Collectors have no equivalent (A-01). Follow the guide's Datadog Agent rules (A-xx).
 
 ---
 

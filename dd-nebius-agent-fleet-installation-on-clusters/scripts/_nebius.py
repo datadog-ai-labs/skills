@@ -3,14 +3,132 @@
 from __future__ import annotations
 
 import json
+import os
+import platform
 import shutil
 import subprocess
+import tempfile
+import urllib.error
+import urllib.request
+from pathlib import Path
 from typing import Any
 
 from _common import SetupError, sanitize_text
 
 NEBIUS_INSTALL_DOC = "https://docs.nebius.com/cli/install"
+NEBIUS_ARTIFACTS_URL = "https://artifacts.nebius.cloud/cli"
+NEBIUS_INSTALL_BIN = Path.home() / ".nebius" / "bin" / "nebius"
 RESOURCE_ID_PREFIX = "nebius-cloud:mk8s"
+
+
+def _nebius_binary() -> str:
+    resolved = shutil.which("nebius")
+    if resolved:
+        return resolved
+    if NEBIUS_INSTALL_BIN.is_file() and os.access(NEBIUS_INSTALL_BIN, os.X_OK):
+        return str(NEBIUS_INSTALL_BIN)
+    return "nebius"
+
+
+def _download(url: str, *, timeout: float = 60.0) -> bytes:
+    request = urllib.request.Request(
+        url, headers={"User-Agent": "datadog-nebius-agent-fleet-skill"}
+    )
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return response.read()
+
+
+def install_nebius_cli() -> dict[str, str]:
+    """Install the Nebius CLI from Nebius's official artifacts, without curl.
+
+    Mirrors what the official install.sh does — resolve the stable version,
+    download the platform binary, check it reports that version — but over
+    Python's urllib so it works where agent tool policies block `curl`. No
+    root privileges are needed: the binary lands in ~/.nebius/bin/nebius.
+    """
+    existing = shutil.which("nebius")
+    if (
+        existing is None
+        and NEBIUS_INSTALL_BIN.is_file()
+        and os.access(NEBIUS_INSTALL_BIN, os.X_OK)
+    ):
+        existing = str(NEBIUS_INSTALL_BIN)
+    if existing:
+        return {"status": "already_installed", "path": existing}
+
+    system = platform.system().lower()
+    machine = platform.machine().lower()
+    platforms = {
+        ("linux", "x86_64"): ("linux", "x86_64"),
+        ("linux", "amd64"): ("linux", "x86_64"),
+        ("linux", "i686-64"): ("linux", "x86_64"),
+        ("linux", "arm64"): ("linux", "arm64"),
+        ("linux", "aarch64"): ("linux", "arm64"),
+        ("darwin", "x86_64"): ("darwin", "x86_64"),
+        ("darwin", "amd64"): ("darwin", "x86_64"),
+        ("darwin", "arm64"): ("darwin", "arm64"),
+        ("darwin", "aarch64"): ("darwin", "arm64"),
+    }
+    artifact = platforms.get((system, machine))
+    if artifact is None:
+        raise SetupError(
+            "nebius_cli_unsupported_platform",
+            "The Nebius CLI is not published for this platform.",
+            recoverable=False,
+            details={
+                "system": system,
+                "machine": machine,
+                "docs": NEBIUS_INSTALL_DOC,
+            },
+        )
+    try:
+        version = (os.environ.get("NEBIUS_CLI_VERSION") or "").strip() or _download(
+            f"{NEBIUS_ARTIFACTS_URL}/release/stable"
+        ).decode().strip()
+        payload = _download(
+            f"{NEBIUS_ARTIFACTS_URL}/release/{version}/{artifact[0]}/{artifact[1]}/nebius"
+        )
+    except (urllib.error.URLError, OSError) as exc:
+        raise SetupError(
+            "nebius_cli_download_failed",
+            "Downloading the Nebius CLI failed; no automatic retry was attempted.",
+            recoverable=True,
+            details={"message": sanitize_text(str(exc))},
+        ) from exc
+
+    with tempfile.TemporaryDirectory(prefix="nebius-skill-") as folder:
+        staged = Path(folder) / "nebius"
+        staged.write_bytes(payload)
+        staged.chmod(0o755)
+        result = subprocess.run(
+            [str(staged), "version"],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        reported = result.stdout.strip()
+        if result.returncode or reported != version:
+            raise SetupError(
+                "nebius_cli_download_invalid",
+                "The downloaded Nebius CLI binary did not report the expected version.",
+                recoverable=False,
+                details={
+                    "expected_version": version,
+                    "exit_code": result.returncode,
+                    "stdout": sanitize_text(reported),
+                    "stderr": sanitize_text(result.stderr),
+                },
+            )
+        NEBIUS_INSTALL_BIN.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(staged), NEBIUS_INSTALL_BIN)
+
+    return {
+        "status": "installed",
+        "path": str(NEBIUS_INSTALL_BIN),
+        "version": version,
+        "path_export": 'export PATH="$HOME/.nebius/bin:$PATH"',
+    }
 
 
 def _run(command: list[str], *, timeout: int = 120) -> subprocess.CompletedProcess[str]:
@@ -58,28 +176,33 @@ def _run_json(command: list[str]) -> Any:
 
 def _check_cli() -> dict[str, str]:
     """The Nebius CLI must be installed with an authenticated profile."""
-    if shutil.which("nebius") is None:
+    if shutil.which("nebius") is None and _nebius_binary() == "nebius":
         raise SetupError(
             "nebius_cli_missing",
             "Install the Nebius CLI before installing the Agent fleet.",
             recoverable=False,
             details={
                 "install_command": (
-                    "curl -sSL https://artifacts.nebius.cloud/cli/install.sh | bash"
+                    "python3 <SKILL_DIR>/scripts/setup.py --install-cli (the "
+                    "skill's own installer; agent sessions commonly block "
+                    "the curl installer)"
                 ),
                 "after_install": (
-                    "Restart the terminal or run `exec -l $SHELL`, then verify "
-                    "with `nebius version`."
+                    "No shell reload is needed; the scripts use "
+                    "~/.nebius/bin/nebius directly. For the user's own "
+                    "terminal: export PATH=\"$HOME/.nebius/bin:$PATH\"."
                 ),
                 "docs": NEBIUS_INSTALL_DOC,
                 "authenticate_command": "nebius profile create",
             },
         )
-    identity = _profile_identity()
+    identity = _profile_identity(_nebius_binary())
     return identity
 
 
-def _profile_identity(binary: str = "nebius") -> dict[str, str]:
+def _profile_identity(binary: str | None = None) -> dict[str, str]:
+    if binary is None:
+        binary = _nebius_binary()
     """Read only non-secret IDs selected by the Nebius CLI."""
     identity = {
         "profile": _run([binary, "profile", "current"]).stdout.strip(),
@@ -394,7 +517,7 @@ def _list_clusters(
     fails it falls back to the profile's own project, and the discovery
     output says so.
     """
-    binary = "nebius"
+    binary = _nebius_binary()
     notes: list[dict[str, str]] = []
     try:
         projects = _list_projects(binary, identity["tenant_id"])

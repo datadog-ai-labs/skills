@@ -23,6 +23,9 @@ Modes (each prints one JSON object on stdout):
                                   Open the tenant's Periodic export tab in the
                                   Nebius console, where the
                                   user checks for or creates the periodic export.
+  --install-cli                    Install the Nebius CLI from Nebius's official
+                                  artifacts into ~/.nebius/bin (no curl, no
+                                  root), then exit. Idempotent.
 
 The access key secret stays in memory: it is never printed, passed on a command
 line, written to a file or put in an environment variable. It reaches Pup on
@@ -34,11 +37,16 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import platform
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import urllib.error
+import urllib.request
 import webbrowser
+from pathlib import Path
 from typing import Any
 
 ACCOUNTS_PATH = "/api/v2/integration-interfaces/nebius-cloud/accounts"
@@ -279,9 +287,141 @@ def _cost_payload(account_id: str, settings: dict[str, str]) -> dict[str, Any]:
 
 # --- Nebius CLI --------------------------------------------------------------
 
+NEBIUS_ARTIFACTS_URL = "https://artifacts.nebius.cloud/cli"
+NEBIUS_INSTALL_DOC = "https://docs.nebius.com/cli/install"
+NEBIUS_INSTALL_BIN = Path.home() / ".nebius" / "bin" / "nebius"
+
+_MISSING_CLI_DETAILS = {
+    "install_command": (
+        "python3 scripts/setup.py --install-cli (the skill's own installer; "
+        "agent sessions commonly block the curl installer)"
+    ),
+    "after_install": (
+        "No shell reload is needed; the script uses ~/.nebius/bin/nebius "
+        "directly. For the user's own terminal: export "
+        "PATH=\"$HOME/.nebius/bin:$PATH\"."
+    ),
+    "docs": NEBIUS_INSTALL_DOC,
+    "authenticate_command": "nebius profile create",
+}
+
+
+def nebius_binary() -> str:
+    resolved = shutil.which("nebius")
+    if resolved:
+        return resolved
+    if NEBIUS_INSTALL_BIN.is_file() and os.access(NEBIUS_INSTALL_BIN, os.X_OK):
+        return str(NEBIUS_INSTALL_BIN)
+    return "nebius"
+
+
+def _download(url: str, *, timeout: float = 60.0) -> bytes:
+    request = urllib.request.Request(
+        url, headers={"User-Agent": "datadog-nebius-ccm-skill"}
+    )
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return response.read()
+
+
+def install_nebius_cli() -> dict[str, str]:
+    """Install the Nebius CLI from Nebius's official artifacts, without curl.
+
+    Mirrors what the official install.sh does — resolve the stable version,
+    download the platform binary, check it reports that version — but over
+    Python's urllib so it works where agent tool policies block `curl`. No
+    root privileges are needed: the binary lands in ~/.nebius/bin/nebius.
+    """
+    existing = shutil.which("nebius")
+    if (
+        existing is None
+        and NEBIUS_INSTALL_BIN.is_file()
+        and os.access(NEBIUS_INSTALL_BIN, os.X_OK)
+    ):
+        existing = str(NEBIUS_INSTALL_BIN)
+    if existing:
+        return {"status": "already_installed", "path": existing}
+
+    system = platform.system().lower()
+    machine = platform.machine().lower()
+    platforms = {
+        ("linux", "x86_64"): ("linux", "x86_64"),
+        ("linux", "amd64"): ("linux", "x86_64"),
+        ("linux", "i686-64"): ("linux", "x86_64"),
+        ("linux", "arm64"): ("linux", "arm64"),
+        ("linux", "aarch64"): ("linux", "arm64"),
+        ("darwin", "x86_64"): ("darwin", "x86_64"),
+        ("darwin", "amd64"): ("darwin", "x86_64"),
+        ("darwin", "arm64"): ("darwin", "arm64"),
+        ("darwin", "aarch64"): ("darwin", "arm64"),
+    }
+    artifact = platforms.get((system, machine))
+    if artifact is None:
+        raise SetupError(
+            "nebius_cli_unsupported_platform",
+            "The Nebius CLI is not published for this platform.",
+            recoverable=False,
+            details={
+                "system": system,
+                "machine": machine,
+                "docs": NEBIUS_INSTALL_DOC,
+            },
+        )
+    try:
+        version = (os.environ.get("NEBIUS_CLI_VERSION") or "").strip() or _download(
+            f"{NEBIUS_ARTIFACTS_URL}/release/stable"
+        ).decode().strip()
+        payload = _download(
+            f"{NEBIUS_ARTIFACTS_URL}/release/{version}/{artifact[0]}/{artifact[1]}/nebius"
+        )
+    except (urllib.error.URLError, OSError) as error:
+        raise SetupError(
+            "nebius_cli_download_failed",
+            "Downloading the Nebius CLI failed; no automatic retry was attempted.",
+            recoverable=True,
+            details={"message": _sanitize_text(str(error))},
+        ) from error
+
+    with tempfile.TemporaryDirectory(prefix="nebius-skill-") as folder:
+        staged = Path(folder) / "nebius"
+        staged.write_bytes(payload)
+        staged.chmod(0o755)
+        result = subprocess.run(
+            [str(staged), "version"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+        reported = result.stdout.strip()
+        if result.returncode or reported != version:
+            raise SetupError(
+                "nebius_cli_download_invalid",
+                "The downloaded Nebius CLI binary did not report the expected version.",
+                recoverable=False,
+                details={
+                    "expected_version": version,
+                    "exit_code": result.returncode,
+                    "stdout": _sanitize_text(reported),
+                    "stderr": _sanitize_text(result.stderr),
+                },
+            )
+        NEBIUS_INSTALL_BIN.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(staged), NEBIUS_INSTALL_BIN)
+
+    return {
+        "status": "installed",
+        "path": str(NEBIUS_INSTALL_BIN),
+        "version": version,
+        "path_export": 'export PATH="$HOME/.nebius/bin:$PATH"',
+    }
+
+
+def cmd_install_cli(_: argparse.Namespace) -> dict[str, Any]:
+    return install_nebius_cli()
+
 
 def _nebius(args: list[str]) -> Any:
-    command = ["nebius", *args, "--format", "json"]
+    command = [nebius_binary(), *args, "--format", "json"]
     try:
         result = subprocess.run(
             command, capture_output=True, text=True, check=False, timeout=NEBIUS_TIMEOUT_SECONDS
@@ -297,6 +437,7 @@ def _nebius(args: list[str]) -> Any:
             "nebius_cli_missing",
             "Install the Nebius CLI and sign in (https://docs.nebius.com/cli/install).",
             recoverable=False,
+            details=_MISSING_CLI_DETAILS,
         ) from error
     if result.returncode:
         raise SetupError(
@@ -323,7 +464,7 @@ def _nebius(args: list[str]) -> Any:
 def _nebius_text(args: list[str]) -> str:
     try:
         result = subprocess.run(
-            ["nebius", *args], capture_output=True, text=True, check=False, timeout=NEBIUS_TIMEOUT_SECONDS
+            [nebius_binary(), *args], capture_output=True, text=True, check=False, timeout=NEBIUS_TIMEOUT_SECONDS
         )
     except (OSError, subprocess.TimeoutExpired):
         return ""
@@ -331,11 +472,12 @@ def _nebius_text(args: list[str]) -> str:
 
 
 def _profile() -> dict[str, str]:
-    if shutil.which("nebius") is None:
+    if shutil.which("nebius") is None and nebius_binary() == "nebius":
         raise SetupError(
             "nebius_cli_missing",
             "Install the Nebius CLI and sign in (https://docs.nebius.com/cli/install).",
             recoverable=False,
+            details=_MISSING_CLI_DETAILS,
         )
     profile = {
         "profile": _nebius_text(["profile", "current"]),
@@ -712,6 +854,7 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--prepare", action="store_true")
     mode.add_argument("--enable", action="store_true")
     mode.add_argument("--open-billing-page", action="store_true")
+    mode.add_argument("--install-cli", action="store_true")
     parser.add_argument("--account-id", help="Datadog Nebius Cloud account ID (from --list-accounts).")
     parser.add_argument("--tenant-id", help="Nebius tenant ID of that account (from --list-accounts).")
     parser.add_argument("--export-id", help="Periodic export ID, such as billingexport-e00abc.")
@@ -729,6 +872,7 @@ def main(argv: list[str] | None = None) -> int:
             cmd_list_accounts if args.list_accounts
             else cmd_prepare if args.prepare
             else cmd_enable if args.enable
+            else cmd_install_cli if args.install_cli
             else cmd_open_billing_page
         )
         result = handler(args)

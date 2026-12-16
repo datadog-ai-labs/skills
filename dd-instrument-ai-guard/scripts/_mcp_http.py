@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from enum import Enum, IntEnum
 import http.client
 import json
 import os
-from pathlib import Path
 import re
-from typing import Final, TypeAlias
 import urllib.error
 import urllib.request
+from dataclasses import dataclass
+from enum import IntEnum
+from pathlib import Path
+from typing import Final, TypeAlias
 
 TOOLSET: Final[str] = "onboarding"
 PROTOCOL_VERSION: Final[str] = "2025-06-18"
@@ -33,7 +33,7 @@ SUPPORTED_SITES: Final[frozenset[str]] = frozenset(
 )
 
 ENV_LINE_PATTERN: Final[re.Pattern[str]] = re.compile(
-    r"^(?:export\s+)?(DD_SITE|DD_API_KEY|DD_APP_KEY)=(.*)$"
+    r"^(?:export\s+)?(DD_SITE|DD_API_KEY|DD_APP_KEY)\s*=\s*(.*)$"
 )
 
 JsonScalar: TypeAlias = str | int | float | bool | None
@@ -52,11 +52,6 @@ class ExitCode(IntEnum):
     TRANSPORT_OR_PROTOCOL_ERROR = 8
 
 
-class Framing(str, Enum):
-    JSON = "json"
-    SSE = "sse"
-
-
 @dataclass(frozen=True, slots=True)
 class Credentials:
     api_key: str
@@ -69,7 +64,6 @@ class Credentials:
 
 @dataclass(frozen=True, slots=True)
 class HttpResult:
-    status: int
     content_type: str
     session_id: str | None
     body: str
@@ -83,7 +77,7 @@ class AiGuardMcpError(Exception):
 
 
 class _NoRedirects(urllib.request.HTTPRedirectHandler):
-    # Refuse redirects so DD-API-KEY / DD-APPLICATION-KEY are never forwarded to another host.
+    # Refuse redirects so API/App key headers are never forwarded to another host.
     def redirect_request(
         self,
         req: urllib.request.Request,
@@ -104,23 +98,16 @@ def _strip_quotes(raw: str) -> str:
 
 
 def _read_env_file(path: Path) -> tuple[str, str, str]:
-    api_key = app_key = site = ""
+    found = {"DD_API_KEY": "", "DD_APP_KEY": "", "DD_SITE": ""}
     try:
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
-        return api_key, app_key, site
+        return "", "", ""
     for line in lines:
         matched = ENV_LINE_PATTERN.match(line.strip())
-        if not matched:
-            continue
-        key, val = matched.group(1), _strip_quotes(matched.group(2))
-        if key == "DD_API_KEY" and not api_key:
-            api_key = val
-        elif key == "DD_APP_KEY" and not app_key:
-            app_key = val
-        elif key == "DD_SITE" and not site:
-            site = val
-    return api_key, app_key, site
+        if matched and not found[matched.group(1)]:
+            found[matched.group(1)] = _strip_quotes(matched.group(2))
+    return found["DD_API_KEY"], found["DD_APP_KEY"], found["DD_SITE"]
 
 
 def load_credentials(cwd: Path, explicit_site: str | None = None) -> Credentials:
@@ -144,7 +131,9 @@ def load_credentials(cwd: Path, explicit_site: str | None = None) -> Credentials
             ),
         )
 
-    missing = [k for k, v in (("DD_API_KEY", api_key), ("DD_APP_KEY", app_key)) if not v]
+    missing = [
+        k for k, v in (("DD_API_KEY", api_key), ("DD_APP_KEY", app_key)) if not v
+    ]
     if missing:
         raise AiGuardMcpError(
             ExitCode.MISSING_CREDENTIALS,
@@ -173,7 +162,9 @@ def _decode_json_object(raw: str) -> JsonObject:
 
 
 def parse_mcp_payload(content_type: str, body: str) -> JsonObject:
-    is_sse = "text/event-stream" in content_type.lower() or body.lstrip().startswith(("event:", "data:"))
+    is_sse = "text/event-stream" in content_type.lower() or body.lstrip().startswith(
+        ("event:", "data:")
+    )
     if not is_sse:
         return _decode_json_object(body)
     last_obj: JsonObject | None = None
@@ -203,7 +194,9 @@ def post_jsonrpc(
     session_id: str | None = None,
 ) -> HttpResult:
     opener = urllib.request.build_opener(_NoRedirects)
-    req = urllib.request.Request(url, method="POST", data=json.dumps(payload).encode("utf-8"))
+    req = urllib.request.Request(
+        url, method="POST", data=json.dumps(payload).encode("utf-8")
+    )
     req.add_header("Content-Type", "application/json")
     req.add_header("Accept", ACCEPT_HEADER)
     req.add_header("DD-API-KEY", creds.api_key)
@@ -213,7 +206,6 @@ def post_jsonrpc(
     try:
         with opener.open(req, timeout=HTTP_TIMEOUT_SECONDS) as resp:
             return HttpResult(
-                status=int(resp.status),
                 content_type=str(resp.headers.get("Content-Type", "")),
                 session_id=resp.headers.get("Mcp-Session-Id"),
                 body=resp.read().decode("utf-8", errors="replace"),
@@ -233,7 +225,12 @@ def post_jsonrpc(
             ExitCode.TRANSPORT_OR_PROTOCOL_ERROR,
             f"Datadog MCP returned HTTP {code}.",
         ) from None
-    except (urllib.error.URLError, TimeoutError, OSError) as error:
+    except (
+        urllib.error.URLError,
+        http.client.HTTPException,
+        TimeoutError,
+        OSError,
+    ) as error:
         raise AiGuardMcpError(
             ExitCode.TRANSPORT_OR_PROTOCOL_ERROR,
             f"Failed to reach Datadog MCP endpoint: {error}.",
@@ -246,8 +243,14 @@ def unwrap_jsonrpc_result(envelope: JsonObject) -> JsonObject:
         message = rpc_error.get("message")
         detail = message if isinstance(message, str) else "unknown JSON-RPC error"
         if "disabled" in detail.lower() or "access denied" in detail.lower():
-            raise AiGuardMcpError(ExitCode.AUTH_OR_ACCESS_DENIED, f"MCP error: {detail}")
-        raise AiGuardMcpError(ExitCode.TOOL_ERROR, f"MCP error: {detail}")
+            raise AiGuardMcpError(
+                ExitCode.AUTH_OR_ACCESS_DENIED, f"MCP error: {detail}"
+            )
+        if rpc_error.get("code") == -32602:
+            raise AiGuardMcpError(ExitCode.TOOL_ERROR, f"MCP error: {detail}")
+        raise AiGuardMcpError(
+            ExitCode.TRANSPORT_OR_PROTOCOL_ERROR, f"MCP error: {detail}"
+        )
     result = envelope.get("result")
     if not isinstance(result, dict):
         raise AiGuardMcpError(

@@ -4,13 +4,12 @@
 from __future__ import annotations
 
 import argparse
-from enum import Enum
 import json
-from pathlib import Path
 import sys
+from enum import Enum
+from pathlib import Path
 from typing import Final, TypedDict
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _mcp_http import (
     AiGuardMcpError,
     Credentials,
@@ -40,7 +39,12 @@ class ToolSchemaOutput(TypedDict):
 
 def fetch_tool_schema(url: str, creds: Credentials) -> ToolSchemaOutput:
     session_id = initialize_session(url, creds)
-    payload: JsonObject = {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}
+    payload: JsonObject = {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "tools/list",
+        "params": {},
+    }
     resp = post_jsonrpc(url, creds, payload, session_id=session_id)
     result = unwrap_jsonrpc_result(parse_mcp_payload(resp.content_type, resp.body))
     tools = result.get("tools")
@@ -51,11 +55,17 @@ def fetch_tool_schema(url: str, creds: Credentials) -> ToolSchemaOutput:
         )
     for item in tools:
         if isinstance(item, dict) and item.get("name") == TOOL_NAME:
+            input_schema = item.get("inputSchema")
+            if not isinstance(input_schema, dict):
+                raise AiGuardMcpError(
+                    ExitCode.TRANSPORT_OR_PROTOCOL_ERROR,
+                    f"Tool '{TOOL_NAME}' is missing a valid inputSchema object.",
+                )
             description = item.get("description")
             return ToolSchemaOutput(
                 name=TOOL_NAME,
                 description=description if isinstance(description, str) else "",
-                inputSchema=item.get("inputSchema"),
+                inputSchema=input_schema,
             )
     raise AiGuardMcpError(
         ExitCode.TOOL_UNAVAILABLE,
@@ -91,19 +101,22 @@ def call_onboarding_tool(url: str, creds: Credentials, arguments: JsonObject) ->
     result = unwrap_jsonrpc_result(parse_mcp_payload(resp.content_type, resp.body))
     text = _extract_text_blocks(result.get("content"))
     if result.get("isError") is True:
-        raise AiGuardMcpError(ExitCode.TOOL_ERROR, text or f"Tool '{TOOL_NAME}' returned an error.")
-    if not text.strip():
+        raise AiGuardMcpError(
+            ExitCode.TOOL_ERROR, text or f"Tool '{TOOL_NAME}' returned an error."
+        )
+    instructions = text
+    try:
+        decoded: JsonValue = json.loads(text)
+    except json.JSONDecodeError:
+        decoded = None
+    if isinstance(decoded, dict) and isinstance(decoded.get("instructions"), str):
+        instructions = str(decoded["instructions"])
+    if not instructions.strip():
         raise AiGuardMcpError(
             ExitCode.TRANSPORT_OR_PROTOCOL_ERROR,
             f"Tool '{TOOL_NAME}' returned empty instructions.",
         )
-    try:
-        decoded: JsonValue = json.loads(text)
-    except json.JSONDecodeError:
-        return text
-    if isinstance(decoded, dict) and isinstance(decoded.get("instructions"), str):
-        return str(decoded["instructions"])
-    return text
+    return instructions
 
 
 def _read_arguments(args_file: Path | None) -> JsonObject:
@@ -125,7 +138,9 @@ def _read_arguments(args_file: Path | None) -> JsonObject:
             f"Arguments must be valid JSON: {error.msg}.",
         ) from None
     if not isinstance(parsed, dict):
-        raise AiGuardMcpError(ExitCode.INVALID_INPUT, "Arguments must be a JSON object.")
+        raise AiGuardMcpError(
+            ExitCode.INVALID_INPUT, "Arguments must be a JSON object."
+        )
     return parsed
 
 

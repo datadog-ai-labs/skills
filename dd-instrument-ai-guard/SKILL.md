@@ -26,13 +26,13 @@ Copy these steps into your reply and tick them off as you go. Resolve `<SKILL_DI
 
 1. **Choose the target.** List the repository by file and directory names. Each directory with an application dependency manifest (such as `pyproject.toml`, `requirements.txt`, `package.json`, or `Gemfile`) is a candidate. When several candidates exist, ask the user which service to instrument and wait for their reply. Keep later reads and edits inside the chosen target.
 
-2. **Fetch the live `ai_guard_onboarding` schema.** Run:
+2. **Fetch the live `ai_guard_onboarding` schema.** Run (requires Python 3.10+):
 
    ```bash
    python3 "<SKILL_DIR>/scripts/ai_guard_mcp.py" schema
    ```
 
-   Pass `--site <DD_SITE>` only when the user explicitly specified a site that differs from the environment.
+   Pass `--site <DD_SITE>` only when the user explicitly specified a site that differs from the environment, and reuse the same `--site` flag in Step 4.
 
    If the command exits non-zero, **stop immediately** and report the blocker to the user without editing any files:
    - Exit `3` (missing credentials): ask the user to run `dd-account-setup` or export `DD_API_KEY`, `DD_APP_KEY`, and `DD_SITE` in this terminal.
@@ -43,7 +43,7 @@ Copy these steps into your reply and tick them off as you go. Resolve `<SKILL_DI
 
 3. **Inspect the project against the live schema.** Read the `description` and `inputSchema` returned in Step 2, then inspect the target repository (manifests, code, existing Datadog configuration, and deployment files) to populate every required and applicable optional argument according to the schema's descriptions and enums. If a required value cannot be determined from the repository, ask the user before calling the tool.
 
-4. **Retrieve project-specific setup instructions.** Send the JSON arguments object on stdin (never embed secrets):
+4. **Retrieve project-specific setup instructions.** Send the JSON arguments object on stdin (never embed secrets). Include `--site <DD_SITE>` if you passed it in Step 2 (and on any retry):
 
    ```bash
    python3 "<SKILL_DIR>/scripts/ai_guard_mcp.py" call <<'JSON'

@@ -37,7 +37,9 @@ Search: `grep -r "datadoghq-browser-agent.com.*v5" --include="*.html" --include=
 "@datadog/browser-rum-slim": "^6.0.0"
 ```
 
-Then run your package manager (`npm install`, `yarn install`, etc.) and rebuild.
+Edit only the `@datadog/browser-*` entries. Other packages can use the same range (for example `"vite": "^6.0.0"`), so a find-and-replace of the version string changes them too.
+
+Then run your package manager (`npm install`, `yarn install`, etc.) and rebuild. If the install fails (for example `ERESOLVE`), fix it before you build: the build otherwise runs against the old `node_modules` and passes.
 
 Also upgrade framework integrations to v6 if used: `@datadog/browser-rum-react`.
 

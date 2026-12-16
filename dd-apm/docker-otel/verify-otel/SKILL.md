@@ -33,7 +33,7 @@ The checks follow `## Verify and report` of Datadog's guide for coding agents, a
 ### Claude runs
 
 ```bash
-GUIDE_REV=5d04e676726d37fc26f050439b85c0acaf34ccd7
+GUIDE_REV=e55bc51a268092c9776271f02563aa9df2a8950a
 GUIDE_BASE=https://raw.githubusercontent.com/DataDog/opentelemetry-examples/$GUIDE_REV/guides/kubernetes/configuration/opentelemetry-kube-stack/ddot
 GUIDE_DIR="${TMPDIR:-/tmp}/dd-apm-guide-$GUIDE_REV"; mkdir -p "$GUIDE_DIR"
 [ -s "$GUIDE_DIR/ADAPT-EXISTING-CONFIG.md" ] || curl -fsSL -o "$GUIDE_DIR/ADAPT-EXISTING-CONFIG.md" "$GUIDE_BASE/ADAPT-EXISTING-CONFIG.md"

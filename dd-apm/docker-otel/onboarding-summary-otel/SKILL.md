@@ -28,7 +28,7 @@ Invoke this skill when:
 |---|---|
 | `FINDINGS` | The rule findings of `adapt-otel` Step 2, with their final status |
 | `RESULTS` | The per-service results of `verify-otel` |
-| `GUIDE_REV` | The revision of the guide the skills used: `5d04e676726d37fc26f050439b85c0acaf34ccd7` |
+| `GUIDE_REV` | The revision of the guide the skills used: `e55bc51a268092c9776271f02563aa9df2a8950a` |
 | `COMPOSE_FILE`, `DD_SITE`, `ENV`, `SERVICE_NAME`s | From `adapt-otel` and `verify-otel` |
 
 Fill in every value from the recorded output. Don't leave a placeholder unfilled: a value that can't be confirmed is `untested`.

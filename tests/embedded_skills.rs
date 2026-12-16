@@ -232,7 +232,7 @@ fn docker_opentelemetry_skills_pin_one_guide_revision() {
     // The Docker Compose path needs the "Run the OpenTelemetry Collector outside Kubernetes" section of the guide,
     // complete from this revision. Before bumping, run `tools/check-k8s-otel-guide.sh <new revision>`, which also
     // checks these skills; align this revision with the k8s-otel one when both reach the same.
-    const GUIDE_REV: &str = "GUIDE_REV=5d04e676726d37fc26f050439b85c0acaf34ccd7";
+    const GUIDE_REV: &str = "GUIDE_REV=e55bc51a268092c9776271f02563aa9df2a8950a";
     let leaves = [
         "adapt-otel",
         "verify-otel",

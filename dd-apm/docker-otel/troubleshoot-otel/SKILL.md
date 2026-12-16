@@ -37,7 +37,7 @@ Load `## Known gaps` of the guide at the pinned revision; a failure that matches
 ### Claude runs
 
 ```bash
-GUIDE_REV=5d04e676726d37fc26f050439b85c0acaf34ccd7
+GUIDE_REV=e55bc51a268092c9776271f02563aa9df2a8950a
 # The cache of the guide that the other docker-otel sub-skills share; download it only when missing
 GUIDE_DIR="${TMPDIR:-/tmp}/dd-apm-guide-$GUIDE_REV"; mkdir -p "$GUIDE_DIR"
 G="$GUIDE_DIR/ADAPT-EXISTING-CONFIG.md"
@@ -55,7 +55,7 @@ Before investigating, state your ranked hypotheses from `FAILED_CHECK`, then che
 
 | Symptom | Likely cause | Check | Rule |
 |---|---|---|---|
-| No `DATADOG TRACER CONFIGURATION` line in a Java service, no traces, no OTLP metrics | `OTEL_SDK_DISABLED=true`, the `otel.sdk.disabled=true` system property, or the same key in an OpenTelemetry configuration file: the DDOT SDK Java agent reads them and turns itself off. Applications that start the OpenTelemetry Spring Boot starter often set it | `$COMPOSE exec <SERVICE> env \| grep OTEL_SDK_DISABLED`, `JAVA_TOOL_OPTIONS`, the startup scripts. Fix: disable the in-app SDK in `application.yml` instead (ahead of the guide, DataDog/opentelemetry-examples#606) | S-09 |
+| No `DATADOG TRACER CONFIGURATION` line in a Java service, no traces, no OTLP metrics | `OTEL_SDK_DISABLED=true`, the `otel.sdk.disabled=true` system property, or the same key in an OpenTelemetry configuration file: the DDOT SDK Java agent reads them and turns itself off. Applications that start the OpenTelemetry Spring Boot starter often set it | `$COMPOSE exec <SERVICE> env \| grep OTEL_SDK_DISABLED`, `JAVA_TOOL_OPTIONS`, the startup scripts. Fix: disable the in-app SDK in `application.yml` instead (S-09) | S-09 |
 | No startup line in another language | The SDK didn't load: unsupported runtime (the DDOT SDK for Node.js 6.x needs Node.js 22), a second loader, a missing package | `DD_TRACE_DEBUG=true` on the service, then look for `Found incompatible runtime` | — |
 | The service restarts, or `OOMKilled`, after the switch | The non-heap memory of a DDOT SDK Java agent added to a service without one, on top of a memory limit sized before | `docker inspect -f '{{.State.OOMKilled}}' <CONTAINER>`, `docker stats`, the `mem_limit` | — |
 | Two SDKs in one service, one of them injected | APM Instrumentation (Single Step Instrumentation) on the host: the `dd-shim` runtime injects a Datadog tracer into every new container | `docker system info --format '{{.DefaultRuntime}}'` prints `dd-shim`, and `docker inspect <CONTAINER> --format '{{.HostConfig.Runtime}}'`. Fix: `DD_INSTRUMENT_SERVICE_WITH_APM=false` in the service's environment, then recreate it | — |

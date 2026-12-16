@@ -28,6 +28,15 @@ Dockerfile path belongs to the Dockerfile's directory, not the shared root.
 
 Skip a service when its dependency manifest and start command already load a Datadog tracer. When
 the tracer is still missing, do not report APM as working: traces start only after the user adds it.
+Also skip a service that loads an OpenTelemetry SDK (`io.opentelemetry:opentelemetry-sdk`,
+`opentelemetry-spring-boot-starter`, or the OpenTelemetry Java agent in Java,
+`@opentelemetry/sdk-node` in Node.js, `opentelemetry-sdk` in Python, `go.opentelemetry.io/otel/sdk`
+in Go, the `OpenTelemetry` package in .NET, or `OTEL_*` variables): a Datadog tracer next to it
+makes two SDKs in one process. Follow "Services that already use OpenTelemetry" in `SKILL.md`. An
+OpenTelemetry API dependency alone, such as `io.opentelemetry:opentelemetry-api` in Java or
+`OpenTelemetry.Api` in .NET, loads no SDK: add the Datadog tracer, which implements the
+OpenTelemetry API when `DD_TRACE_OTEL_ENABLED=true`
+([Code-Based Custom Instrumentation](https://docs.datadoghq.com/tracing/trace_collection/custom_instrumentation/?tab=opentelemetryapirecommended)).
 
 **Who makes the change.** The tracer step edits application files (a dependency manifest, a
 Dockerfile or the start command). In the prepare mode, leave those files alone and give the step as

@@ -2,7 +2,7 @@
 name: dd-agent-install-docker
 description: Install the Datadog Agent on a Docker host - standalone Docker (Linux or Windows) or Docker Compose - with infrastructure metrics, container logs, APM, and DogStatsD, and trace the application containers with tracer libraries (Compose) or APM Instrumentation (docker run). Installs now, or only prepares the repository - a Compose overlay file, copy-paste commands, or a Terraform or Ansible container resource - without starting containers. Use when the user has Docker containers on a single server, wants Datadog or APM on their Docker host or Docker Compose app, or wants Docker setup files in their repository. Does not install the Agent on Kubernetes or directly on a Linux, macOS, or Windows host (use dd-agent-install-kubernetes, dd-agent-install-linux, dd-agent-install-macos, or dd-agent-install-windows). Installing needs a Datadog API key and application key; run `dd-account-setup` first if they are missing.
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,agent,install,docker,docker-compose,container,infrastructure,logs,apm,tracing,terraform,ansible
@@ -57,6 +57,16 @@ is on, Compose services get a tracer library (`references/tracer-libraries.md`) 
 `DD_AGENT_HOST=datadog-agent`, `DD_TRACE_AGENT_PORT=8126` and `DD_ENV`, and `docker run` containers
 get APM Instrumentation (`references/apm-instrumentation.md`, Linux hosts only). Use the other method
 only when the user asks for it.
+
+**Services that already use OpenTelemetry.** A service with OpenTelemetry instrumentation (an
+OpenTelemetry SDK in its dependency manifest, `OTEL_*` variables, or an OpenTelemetry Collector
+service in the Compose files) gets no tracer library and no APM Instrumentation: a Datadog tracer
+next to its OpenTelemetry SDK makes two SDKs in one process. Ask the user: keep OpenTelemetry, with
+the OpenTelemetry on Docker Compose path of the `dd-apm` skill (`docker-otel/adapt-otel`, DDOT SDKs
+in Preview and the DDOT Collector in Public Preview), or move that service to the Datadog tracer,
+which removes its OpenTelemetry SDK. When the user asks for OpenTelemetry, OTLP, or DDOT, use that
+`dd-apm` path without asking. This skill still installs the Agent for the infrastructure metrics and
+the container logs.
 
 ## Phase 0: Preflight
 

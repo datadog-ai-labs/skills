@@ -1,11 +1,11 @@
 ---
 name: dd-instrument-ai-guard
-description: Sets up Datadog AI Guard in an LLM application (Python or Node.js sending data through a Datadog Agent) by fetching the live `ai_guard_onboarding` MCP tool schema and project-specific instructions directly from Datadog's MCP endpoint over HTTP, then applying the approved changes. Use when asked to install, enable, set up, or configure Datadog AI Guard for an LLM or AI agent application. Not for App and API Protection (use dd-instrument-aap) or standalone LLM Observability (use dd-instrument-llmo).
+description: Sets up Datadog AI Guard in an LLM application (Python, Node.js, or Ruby sending data through a Datadog Agent) by fetching the live `ai_guard_onboarding` MCP tool schema and project-specific instructions directly from Datadog's MCP endpoint over HTTP, then applying the approved changes. Use when asked to install, enable, set up, or configure Datadog AI Guard for an LLM or AI agent application. Not for App and API Protection (use dd-instrument-aap) or standalone LLM Observability (use dd-instrument-llmo).
 metadata:
   version: "0.1.0"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
-  tags: datadog,ai-guard,security,llm,genai,agents,instrumentation,python,nodejs
+  tags: datadog,ai-guard,security,llm,genai,agents,instrumentation,python,nodejs,ruby
   alwaysApply: "false"
 ---
 
@@ -24,7 +24,7 @@ Datadog AI Guard detects and blocks prompt injections, jailbreaks, and unsafe to
 
 Copy these steps into your reply and tick them off as you go. Resolve `<SKILL_DIR>` to the directory containing this `SKILL.md`.
 
-1. **Choose the target.** List the repository by file and directory names. Each directory with an application dependency manifest (such as `pyproject.toml`, `requirements.txt`, or `package.json`) is a candidate. When several candidates exist, ask the user which service to instrument and wait for their reply. Keep later reads and edits inside the chosen target.
+1. **Choose the target.** List the repository by file and directory names. Each directory with an application dependency manifest (such as `pyproject.toml`, `requirements.txt`, `package.json`, or `Gemfile`) is a candidate. When several candidates exist, ask the user which service to instrument and wait for their reply. Keep later reads and edits inside the chosen target.
 
 2. **Fetch the live `ai_guard_onboarding` schema.** Run:
 

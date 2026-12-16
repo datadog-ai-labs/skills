@@ -37,7 +37,7 @@ This skill follows **Install on a Kubernetes cluster without DDOT components** o
 ### Claude runs
 
 ```bash
-GUIDE_REV=5d04e676726d37fc26f050439b85c0acaf34ccd7
+GUIDE_REV=e55bc51a268092c9776271f02563aa9df2a8950a
 GUIDE_BASE=https://raw.githubusercontent.com/DataDog/opentelemetry-examples/$GUIDE_REV/guides/kubernetes/configuration/opentelemetry-kube-stack/ddot
 # One cache per guide revision, shared by the k8s-otel sub-skills: download only what is missing
 GUIDE_DIR="${TMPDIR:-/tmp}/dd-apm-guide-$GUIDE_REV"; mkdir -p "$GUIDE_DIR"
@@ -157,7 +157,7 @@ export DD_AGENT_ENABLED=<DD_AGENT_ENABLED>
 # export K8S_CLUSTER_NAME=<K8S_CLUSTER_NAME>
 # For Step 4: the entries of Fleet Automation restarted after this time come from this installation
 date -u +%s000 > "$HOME/.config/ddot-install-time"
-GUIDE_REV=5d04e676726d37fc26f050439b85c0acaf34ccd7
+GUIDE_REV=e55bc51a268092c9776271f02563aa9df2a8950a
 KUBE_STACK_BASE=https://raw.githubusercontent.com/DataDog/opentelemetry-examples/$GUIDE_REV/guides/kubernetes/configuration/opentelemetry-kube-stack
 # Workaround: the configuration files of the same revision as the script, instead of the v0.1.0 tag
 export TESTING_BASE_URL=$KUBE_STACK_BASE

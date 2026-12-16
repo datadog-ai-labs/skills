@@ -2,7 +2,7 @@
 name: dd-agent-install-linux
 description: Install the Datadog Agent on Linux hosts - one machine or a fleet - with cloud rollouts (AWS Systems Manager, GCP VM Manager, Azure Run Command), configuration management, proxy, FIPS, tags and the bundled OpenTelemetry Collector; infrastructure metrics, logs and the APM trace receiver are on by default, and host Single Step Instrumentation only on request or from a caller's products setting (for SSI-first, use `dd-apm/linux-ssi` `agent-install`). When the repository's Terraform or Ansible provisions the hosts, or the machine must not change, it adds a re-runnable install to the IaC or prints one command instead of running it. Use when the user wants to monitor Linux servers, install the Agent on an Ubuntu or other Linux host, add it to Terraform or Ansible, or roll it out to a cloud VM fleet. Not for Windows, macOS, Docker or Kubernetes (use dd-agent-install-windows, -macos, -docker or -kubernetes) or cloud provider integrations. Needs a Datadog account; run `dd-account-setup` first if keys are missing.
 metadata:
-  version: "1.1.0"
+  version: "1.1.1"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,agent,install,host,linux,infrastructure,logs,apm,terraform,ansible
@@ -341,7 +341,9 @@ Optional settings:
   restart the Agent.
 - Custom hostname: `DD_HOSTNAME`.
 - Bundled OpenTelemetry Collector, only when the user asks for it: `DD_OTELCOLLECTOR_ENABLED=true`.
-  It needs Agent 7.69.3 or later and adds `otelcollector.enabled: true` to `datadog.yaml`. The
+  It needs Agent 7.69.3 or later, a floor that isn't confirmed in the Datadog Agent release notes yet: when
+  the installed Agent is older, say so to the user instead of stating the floor as certain. It adds
+  `otelcollector.enabled: true` to `datadog.yaml`. The
   collector only receives data. Making the application export OTLP to it is the job of the
   `dd-instrument-otel` skill. When that skill is not available, report the app-side wiring as
   remaining work.

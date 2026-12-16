@@ -8,6 +8,7 @@ run with `docker run`. Call it "APM Instrumentation" when you talk to the user.
 
 - How it works
 - The install command
+- Containers with OpenTelemetry
 - Install now
 - Prepare in the repository
 
@@ -24,6 +25,8 @@ run with `docker run`. Call it "APM Instrumentation" when you talk to the user.
   needs only the `-v /var/run/datadog:/var/run/datadog` mount. `DD_APM_RECEIVER_SOCKET` and
   `DD_DOGSTATSD_SOCKET` in the install-now env file set these same default paths.
 - Run it once per host, on every host that should send traces. Run only one Agent per host.
+- It instruments every container that the daemon creates afterward, including containers that already
+  run an OpenTelemetry SDK or a DDOT SDK. Exclude them (see "Containers with OpenTelemetry").
 
 ## The install command
 
@@ -52,6 +55,19 @@ instrumentation (tracing injection) only works on Linux hosts where the Docker d
 On macOS, the agent and logs collection will work, but trace injection will not — this is expected
 behavior."
 
+## Containers with OpenTelemetry
+
+A container that runs an OpenTelemetry SDK or a DDOT SDK would get a second, injected Datadog
+tracer. Exclude it with `DD_INSTRUMENT_SERVICE_WITH_APM=false` in its environment
+([Single Step APM Instrumentation on Docker](https://docs.datadoghq.com/tracing/trace_collection/automatic_instrumentation/single-step-apm/docker/),
+"Remove instrumentation for specific services"): `-e DD_INSTRUMENT_SERVICE_WITH_APM=false` with
+`docker run`, or in the `environment` of the Compose service. This is the Docker counterpart of the
+`admission.datadoghq.com/enabled: "false"` pod label on Kubernetes. Look for these containers before
+the install: an OpenTelemetry SDK in the image's dependency manifest, `OTEL_*` variables
+(`docker inspect <container> --format '{{.Config.Env}}'`), or the OpenTelemetry Operator's or a
+DDOT SDK's loader in the start command. For their OpenTelemetry setup, use the OpenTelemetry on
+Docker Compose path of the `dd-apm` skill.
+
 ## Install now
 
 Explain that the command modifies the Docker host, and run it only after the user agrees. Run it
@@ -71,8 +87,9 @@ Stop if either message prints (the block then exits nonzero); do not start the A
 install succeeds. Put any library
 pins next to `DD_NO_AGENT_INSTALL=true`.
 
-After the Agent is healthy, list the application containers that should be traced, show the list,
-and ask before you recreate them (`docker compose up -d --force-recreate <service>`, or the user's own
+After the Agent is healthy, list the application containers that should be traced, without the
+containers with OpenTelemetry (set `DD_INSTRUMENT_SERVICE_WITH_APM=false` on those before recreating
+them), show the list, and ask before you recreate them (`docker compose up -d --force-recreate <service>`, or the user's own
 `docker run` command after `docker rm -f <name>`).
 
 ## Prepare in the repository

@@ -52,7 +52,8 @@ whose parent project will hold the export bucket. Check `command -v nebius`.
   `export PATH="$HOME/.nebius/bin:$PATH"`. Nebius publishes the CLI for macOS and Ubuntu; on other systems,
   point the user to https://docs.nebius.com/cli/install.
 - Not signed in, or no profile → ask before running `nebius profile create`, which opens a browser sign-in.
-  Choose the tenant connected to Datadog and the project for the export bucket.
+  Choose the tenant connected to Datadog and the project for the export bucket. If the CLI was just
+  installed above and is not on `PATH` yet, run `~/.nebius/bin/nebius profile create` instead.
 
 ### Confirm the logged-in Datadog org
 

@@ -383,30 +383,38 @@ def install_nebius_cli() -> dict[str, str]:
 
     with tempfile.TemporaryDirectory(prefix="nebius-skill-") as folder:
         staged = Path(folder) / "nebius"
-        staged.write_bytes(payload)
-        staged.chmod(0o755)
-        result = subprocess.run(
-            [str(staged), "version"],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=60,
-        )
-        reported = result.stdout.strip()
-        if result.returncode or reported != version:
+        try:
+            staged.write_bytes(payload)
+            staged.chmod(0o755)
+            result = subprocess.run(
+                [str(staged), "version"],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=60,
+            )
+            reported = result.stdout.strip()
+            if result.returncode or reported != version:
+                raise SetupError(
+                    "nebius_cli_download_invalid",
+                    "The downloaded Nebius CLI binary did not report the expected version.",
+                    recoverable=False,
+                    details={
+                        "expected_version": version,
+                        "exit_code": result.returncode,
+                        "stdout": _sanitize_text(reported),
+                        "stderr": _sanitize_text(result.stderr),
+                    },
+                )
+            NEBIUS_INSTALL_BIN.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(staged), NEBIUS_INSTALL_BIN)
+        except (OSError, shutil.Error, subprocess.TimeoutExpired) as error:
             raise SetupError(
                 "nebius_cli_download_invalid",
-                "The downloaded Nebius CLI binary did not report the expected version.",
+                "The downloaded Nebius CLI binary could not be executed or installed.",
                 recoverable=False,
-                details={
-                    "expected_version": version,
-                    "exit_code": result.returncode,
-                    "stdout": _sanitize_text(reported),
-                    "stderr": _sanitize_text(result.stderr),
-                },
-            )
-        NEBIUS_INSTALL_BIN.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(staged), NEBIUS_INSTALL_BIN)
+                details={"message": _sanitize_text(str(error))},
+            ) from error
 
     return {
         "status": "installed",

@@ -62,8 +62,8 @@ KEY_SCOPES = ("api_keys_read", "api_keys_write", "org_app_keys_read", "org_app_k
 # step inside the same run (logs_forwarding_configuration in the selections); the logs one
 # deploys only the forwarding pipeline against an already-registered account - the resume
 # path when the user adds logs to an existing integration.
-QUICKSTART_PYZ_REF = "563d75127a35dfe943f7abc269f4b5ffce1f8701"
-QUICKSTART_LOGS_PYZ_REF = "44204e8621ccf251182cc83ebb3681a49048d09b"
+QUICKSTART_PYZ_REF = "08ce416da5a264b06a5bb95b9e5938815917b259"
+QUICKSTART_LOGS_PYZ_REF = "08ce416da5a264b06a5bb95b9e5938815917b259"
 QUICKSTART_PYZ_URL = (
     "https://raw.githubusercontent.com/DataDog/integrations-management/"
     "%s/gcp/integration_quickstart/dist/gcp_integration_quickstart.pyz"
@@ -73,8 +73,8 @@ QUICKSTART_LOGS_PYZ_URL = (
     "%s/gcp/log_forwarding_quickstart/dist/gcp_log_forwarding_quickstart.pyz"
 )
 QUICKSTART_PYZ_SHA256 = {
-    "gcp_integration_quickstart.pyz": "87e8bec7ef94c54be753e472d7869da90c12a4f8717ac86ae240bb472b5d94ac",
-    "gcp_log_forwarding_quickstart.pyz": "0f74e94b16199da5847183fae58ff811c5cd527e7654e461ccad427e1dfb5821",
+    "gcp_integration_quickstart.pyz": "6d9439e5cf0ef5063b035e2300bb4fb08feaba504fb7e6926f796f321d2ab1df",
+    "gcp_log_forwarding_quickstart.pyz": "e18793bdfcd6d152516bfbc4a963ac29b4463e7a745af90fcd2b6e18fb4f2ec9",
 }
 QUICKSTART_WORKFLOW_TYPE = "gcp-integration-setup"
 QUICKSTART_LOGS_WORKFLOW_TYPE = "gcp-log-forwarding-setup"
@@ -883,9 +883,9 @@ def gcloud_cli_authenticated():
 
 def pipeline_networks(project):
     """(network names, None) for the pipeline host project, or (None, error) when they cannot be
-    read. The quickstart pyz launches the Dataflow job with no --network flag, so the workers
-    always land on the network literally named `default` of that project - the only network the
-    quickstart can use, and one this skill never creates."""
+    read. Without a user-picked network the quickstart pyz passes no --network flag, so gcloud
+    attaches the workers to the network literally named `default` of that project - a network
+    this skill never creates."""
     result = run_command(
         ["gcloud", "compute", "networks", "list", "--project", project, "--format=value(name)"],
         timeout=60,
@@ -896,10 +896,9 @@ def pipeline_networks(project):
     return sorted(line.strip() for line in result.stdout.splitlines() if line.strip()), None
 
 
-def pipeline_network_regions(project):
-    """(network name -> subnet regions, None) for the pipeline host project, or (None, error) when
-    they cannot be read. The quickstart's Dataflow job needs a subnet of the `default` network in
-    the --logs-region it runs in, so the network's name alone is not enough."""
+def pipeline_subnets(project):
+    """(subnet entries, None) for the pipeline host project - each {name, region, network}, the
+    inventory a picked subnet is resolved against - or (None, error) when they cannot be read."""
     result = run_command(
         ["gcloud", "compute", "networks", "subnets", "list", "--project", project,
          "--format=json", "--quiet"],
@@ -908,22 +907,31 @@ def pipeline_network_regions(project):
     if result.returncode != 0:
         detail = (result.stderr or result.stdout or "").strip().splitlines()
         return None, detail[0] if detail else "gcloud compute networks subnets list failed"
-    regions = {}
     try:
-        for subnet in json.loads(result.stdout or "[]"):
-            network = str(subnet.get("network") or "").rsplit("/", 1)[-1]
-            regions.setdefault(network, set()).add(
-                str(subnet.get("region") or "").rsplit("/", 1)[-1].lower())
+        entries = [
+            {
+                "name": str(subnet.get("name") or ""),
+                "region": str(subnet.get("region") or "").rsplit("/", 1)[-1].lower(),
+                "network": str(subnet.get("network") or "").rsplit("/", 1)[-1],
+            }
+            for subnet in json.loads(result.stdout or "[]")
+        ]
     except ValueError:
         return None, "gcloud compute networks subnets list returned invalid JSON"
-    return {name: sorted(found) for name, found in regions.items()}, None
+    return entries, None
 
 
-def check_pipeline_host(project, region=None):
+def check_pipeline_host(project, region=None, network="", subnetwork=""):
     """Stop before anything is provisioned when the pipeline host project cannot run the
-    quickstart's Dataflow job: it must have a `default` network, which a custom-VPC-only project
-    does not, with a subnet in the requested region. The user picks the host (a project that has
-    one); a network is never created."""
+    quickstart's Dataflow job. The pyz passes the user's --logs-network / --logs-subnetwork to
+    the Dataflow job, so any of the host project's own networks works; with no pick it passes
+    nothing and gcloud attaches the workers to the network literally named `default` - which a
+    custom-VPC-only project does not have, and there the user picks a network and subnet instead
+    of switching host or mode. A network or subnet is never created."""
+    if subnetwork.startswith("http"):
+        print("pipeline workers use the Shared VPC subnet %s - its network admin must have" % subnetwork)
+        print("granted the Dataflow service agent roles/compute.networkUser on it")
+        return True
     names, error = pipeline_networks(project)
     if error is not None:
         print("could not read the networks of %s: %s" % (project, error))
@@ -931,43 +939,91 @@ def check_pipeline_host(project, region=None):
         print("Engine VMs) - enable compute.googleapis.com there, or re-run once gcloud can list")
         print("networks (a sign-in refresh is usually enough)")
         return False
-    if "default" not in names:
-        print("host project %s has no network named `default` (its networks: %s)" % (
-            project, ", ".join(names) if names else "none"))
-        print("the quickstart pyz launches the Dataflow job with no network parameter, so the")
-        print("workers always land on the network named `default` of the host project - a custom")
-        print("VPC cannot be selected, and no network is ever created for the user. Ask which")
-        print("project that has a `default` network should host the pipeline (for a fresh setup")
-        print("pass it as --host-project and monitor it too; on an already-registered account")
-        print("pass it as --logs-host-project), or use --mode terraform, whose --logs-subnetwork")
-        print("takes any VPC network")
+    subnets, error = pipeline_subnets(project)
+    if error is not None:
+        print("could not read the subnets of %s: %s" % (project, error))
+        print("the pipeline host needs the Compute Engine API reachable to confirm the workers'")
+        print("network and subnet; re-run once gcloud can list them (a sign-in refresh is usually")
+        print("enough)")
         return False
-    if region:
-        regions, error = pipeline_network_regions(project)
-        if error is not None:
-            print("could not read the subnets of %s: %s" % (project, error))
-            print("the pipeline host needs the Compute Engine API reachable to confirm the")
-            print("`default` network has a subnet in %s; re-run once gcloud can list them" % region)
+    chosen_network = network or "default"
+    if network and network not in names:
+        print("host project %s has no network named %r (its networks: %s)" % (
+            project, network, ", ".join(names) if names else "none"))
+        print("pick one of the listed networks - with one of its subnets - and re-run with")
+        print("--logs-network/--logs-subnetwork; this skill never creates a network")
+        return False
+    if subnetwork:
+        subnet_name, subnet_region = subnetwork, None
+        if subnetwork.startswith("regions/"):
+            parts = subnetwork.split("/")
+            if len(parts) != 4 or parts[2] != "subnetworks" or not parts[3]:
+                print("--logs-subnetwork %r must be a subnet name, regions/<REGION>/subnetworks/<NAME>," % subnetwork)
+                print("or a Shared VPC subnet's full URL")
+                return False
+            subnet_region, subnet_name = parts[1].lower(), parts[3]
+        if region and subnet_region and subnet_region != region.lower():
+            print("subnet %s is in %s but the pipeline runs in %s - pick a subnet in %s" % (
+                subnet_name, subnet_region, region, region))
             return False
-        if region.lower() not in regions.get("default", []):
-            print("host project %s's `default` network has no subnet in %s (its regions: %s)" % (
-                project, region, ", ".join(regions.get("default", [])) or "none"))
-            print("the quickstart's Dataflow job runs in --logs-region, and this skill never creates")
-            print("networks or subnets. Ask which project has a `default` network with a subnet in")
-            print("%s (for a fresh setup pass it as --host-project and monitor it too; on an" % region)
-            print("already-registered account pass it as --logs-host-project), or use --mode")
-            print("terraform, whose --logs-subnetwork takes any VPC subnet in that region")
+        wanted_region = (subnet_region or (region or "").lower())
+        matches = [s for s in subnets
+                   if s["name"] == subnet_name and (not wanted_region or s["region"] == wanted_region)]
+        if not matches:
+            in_region = [s for s in subnets if not wanted_region or s["region"] == wanted_region]
+            print("subnet %s does not exist in %s%s - pick one of:%s" % (
+                subnet_name, project,
+                " in %s" % wanted_region if wanted_region else "",
+                "".join("\n  %s (%s)" % (s["name"], s["network"]) for s in in_region) or "\n  none"))
+            if not in_region:
+                print("no subnet exists there at all - this skill never creates one: have the")
+                print("user create a subnet outside this skill (or point at a Shared VPC subnet")
+                print("URL), or pick a different region or pipeline host")
             return False
-    print("pipeline host %s has the `default` network the quickstart runs on" % project)
+        subnet = matches[0]
+        if network and subnet["network"] != network:
+            print("--logs-network %s does not match subnet %s's network %s - pass the subnet's" % (
+                network, subnet_name, subnet["network"]))
+            print("own network, or drop --logs-network")
+            return False
+        print("pipeline host %s runs the workers on network %s, subnet %s (%s)" % (
+            project, subnet["network"], subnet["name"], subnet["region"]))
+        return True
+    network_regions = {name: sorted({s["region"] for s in subnets if s["network"] == name})
+                       for name in names}
+    if region and region.lower() not in network_regions.get(chosen_network, []):
+        in_region = [s for s in subnets if s["region"] == region.lower()]
+        network_regions_text = ", ".join(network_regions.get(chosen_network, [])) or "none"
+        print("host project %s's %s network has no subnet in %s (its regions: %s)" % (
+            project, "`default`" if not network else repr(network), region, network_regions_text))
+        if in_region:
+            print("ask the user to pick one of the region's subnets and re-run with")
+            print("--logs-network <NETWORK> --logs-subnetwork regions/%s/subnetworks/<NAME>:" % region)
+            for subnet in in_region:
+                print("  %s (%s)" % (subnet["name"], subnet["network"]))
+        else:
+            elsewhere = sorted({s["region"] for s in subnets})
+            print("no subnet exists in %s in %s - this skill never creates networks or subnets:" % (region, project))
+            if elsewhere:
+                print("pick a --logs-region with one (%s), have the user create a subnet outside" % ", ".join(elsewhere))
+                print("this skill (or point at a Shared VPC subnet's full URL), or pick a")
+            else:
+                print("have the user create a subnet outside this skill (or point at a Shared VPC")
+                print("subnet's full URL), or pick a")
+            print("different pipeline host, or proceed metrics-only and add logs later")
+        return False
+    print("pipeline host %s has the %s network the quickstart runs on" % (
+        project, "`default`" if not network else network))
     return True
 
 
 def cmd_suggest_host(args):
     """Read-only, run BEFORE the host-project question: which of the monitored projects can also
     host the log-forwarding pipeline, so the question can suggest them and the user picks one.
-    The quickstart's Dataflow job lands on the network named `default` of the host project (the
-    pyz takes no network parameter), so a project qualifies for it when that network exists and
-    carries a subnet; terraform mode can use any network's subnet. A network is never created."""
+    The quickstart's Dataflow workers run on the network named `default` of the host project
+    unless the user picks another of its networks (--logs-network / --logs-subnetwork), and
+    terraform mode attaches them to a chosen subnet of any network - so a project qualifies in
+    either mode when any of its networks carries a subnet. A network is never created."""
     projects = [p for p in (args.projects or "").split(",") if p]
     if not projects:
         die("suggest-host needs --projects p1,p2 - the monitored project ids")
@@ -1007,8 +1063,7 @@ def cmd_suggest_host(args):
         entry = {
             "project": project,
             "networks": network_regions,
-            "quickstart_pipeline": subnet_error is None and bool(network_regions.get("default")),
-            "terraform_pipeline": subnet_error is None and any(
+            "pipeline": subnet_error is None and any(
                 subnet_regions for subnet_regions in network_regions.values()),
         }
         if subnet_error is not None:
@@ -1016,10 +1071,7 @@ def cmd_suggest_host(args):
         report.append(entry)
     verdict = {
         "projects": report,
-        "quickstart_pipeline_hosts": [item["project"] for item in report
-                                      if item.get("quickstart_pipeline")],
-        "terraform_pipeline_hosts": [item["project"] for item in report
-                                     if item.get("terraform_pipeline")],
+        "pipeline_hosts": [item["project"] for item in report if item.get("pipeline")],
     }
     print(json.dumps(verdict, indent=2, sort_keys=True))
     return 0
@@ -1291,7 +1343,6 @@ def quickstart_setup(args, creds, project_ids, folder_ids):
     key goes to Secret Manager straight from the Datadog API, never into any Terraform state."""
     terraform_only = [
         "--" + flag for flag, value in (
-            ("logs-subnetwork", args.logs_subnetwork),
             ("logs-ip-configuration", args.logs_ip_configuration),
             ("logs-projects", args.logs_projects),
             ("logs-folders", args.logs_folders),
@@ -1300,7 +1351,7 @@ def quickstart_setup(args, creds, project_ids, folder_ids):
         ) if value
     ]
     if terraform_only:
-        die("%s only apply to --mode terraform (the quickstart pyz runs the pipeline in the host project on its default network, and writes no Terraform state)" % ", ".join(terraform_only))
+        die("%s only apply to --mode terraform (the quickstart pyz forwards logs from the whole monitored selection, sets no worker IP configuration, and writes no Terraform state)" % ", ".join(terraform_only))
     logs_config = None
     if args.enable_log_forwarding:
         if not args.logs_region:
@@ -1311,11 +1362,16 @@ def quickstart_setup(args, creds, project_ids, folder_ids):
                 die("exclusion filter %r must be NAME=FILTER" % entry)
             name, _, filter_text = entry.partition("=")
             exclusion_filters.append({"name": name, "filter": filter_text})
+        dataflow_configuration = dict(QUICKSTART_DATAFLOW_CONFIGURATION)
+        if args.logs_network:
+            dataflow_configuration["network"] = args.logs_network
+        if args.logs_subnetwork:
+            dataflow_configuration["subnetwork"] = args.logs_subnetwork
         logs_config = {
             "region": args.logs_region,
             "inclusion_filter": args.logs_inclusion_filter or "",
             "exclusion_filters": exclusion_filters,
-            "dataflow_configuration": dict(QUICKSTART_DATAFLOW_CONFIGURATION),
+            "dataflow_configuration": dataflow_configuration,
         }
 
     print()
@@ -1327,7 +1383,8 @@ def quickstart_setup(args, creds, project_ids, folder_ids):
         pipeline_host = args.logs_host_project or args.host_project
         print()
         print("== logs network ==")
-        if not check_pipeline_host(pipeline_host, logs_config["region"]):
+        if not check_pipeline_host(pipeline_host, logs_config["region"],
+                                   args.logs_network, args.logs_subnetwork):
             return 1
 
     print()
@@ -1415,6 +1472,8 @@ def cmd_setup(args):
     if not PROJECT_RE.match(args.host_project or ""):
         die("host project %r is not a GCP project id" % args.host_project)
     mode = (getattr(args, "mode", None) or "quickstart").lower()
+    if mode != "quickstart" and getattr(args, "logs_network", ""):
+        die("--logs-network is quickstart-only - terraform mode derives the network from --logs-subnetwork")
     project_ids = [p for p in (args.projects or "").split(",") if p]
     folder_ids = [f for f in (args.folders or "").split(",") if f]
     tf_dir = args.dir or DEFAULT_TF_DIR
@@ -1729,9 +1788,10 @@ def cmd_verify(args):
 
 def cmd_check_logs_network(args):
     """Where the Dataflow workers can run, as one read-only verdict (drive-by of
-    scripts/logs.py network-check): the default network's subnet in the region picked
-    explicitly, the external-IP org policy, and - when external IPs are forbidden -
-    Private Google Access and NAT coverage. The verdict names the exact --logs-* values."""
+    scripts/logs.py network-check): the chosen subnet - or, without one, the `default`
+    network's subnet in the region - named explicitly, the external-IP org policy, and -
+    when external IPs are forbidden - Private Google Access and NAT coverage. The verdict
+    names the exact --logs-* values."""
     if not PROJECT_RE.match(args.logs_host_project or ""):
         die("--logs-host-project %r is not a GCP project id" % args.logs_host_project)
     if not args.logs_region:
@@ -1961,13 +2021,13 @@ def build_parser():
         target.add_argument("--logs-region", default="", dest="logs_region",
                             help="GCP region for the Dataflow job and staging bucket (required with --enable-log-forwarding)")
         target.add_argument("--logs-host-project", default="", dest="logs_host_project",
-                            help="project hosting the log pipeline when it differs from the integration host - quickstart resume only (it must have a `default` network); terraform mode probes its rights like any candidate")
+                            help="project hosting the log pipeline when it differs from the integration host - quickstart resume only (pick its network/subnet with --logs-network/--logs-subnetwork when it has no `default` network); terraform mode probes its rights like any candidate")
         target.add_argument("--logs-projects", default="", dest="logs_projects",
                             help="comma-separated projects to forward logs from (terraform mode only; the quickstart forwards from the whole monitored scope)")
         target.add_argument("--logs-folders", default="", dest="logs_folders",
                             help="comma-separated folders to forward logs from (terraform mode only; the quickstart forwards from the whole monitored scope)")
         target.add_argument("--logs-subnetwork", default="", dest="logs_subnetwork",
-                            help="worker subnetwork from check-logs-network, e.g. regions/us-central1/subnetworks/default (terraform mode only; the pyz's workers use the default network)")
+                            help="worker subnetwork from check-logs-network, e.g. regions/us-central1/subnetworks/default or a Shared VPC subnet's full URL - terraform: required with --enable-log-forwarding; quickstart: the user's pick, passed to the Dataflow job together with --logs-network when the host project has no `default` network")
         target.add_argument("--logs-ip-configuration", default="", dest="logs_ip_configuration",
                             help="WORKER_IP_PRIVATE when the org policy forbids external IPs (terraform mode only; the pyz does not set it)")
         target.add_argument("--logs-inclusion-filter", default="", dest="logs_inclusion_filter",
@@ -1997,6 +2057,8 @@ def build_parser():
     run.add_argument("--dir", help="Terraform directory (default ./dd-gcp-integration)")
     run.add_argument("--site", help="DD_SITE override (else loaded, default datadoghq.com)")
     add_log_arguments(run)
+    run.add_argument("--logs-network", default="", dest="logs_network",
+                     help="network the quickstart's Dataflow workers attach to - the user's pick for a host project without a `default` network (passed to the job together with --logs-subnetwork); without it the pyz uses the host project's `default` network. Terraform mode derives the network from --logs-subnetwork, so the flag is refused there")
     run.add_argument("--allow-empty-projects", action="store_true", help="only for folders that genuinely contain no projects")
     run.add_argument("--force", action="store_true", help="overwrite an existing main.tf (review what it replaces first)")
     run.add_argument("--console-ready", action="store_true", help="the user confirmed they are signed in to the Google console - required to start the browser sign-in when no credentials exist")
@@ -2076,7 +2138,7 @@ def build_parser():
     suggest_subnet.add_argument("--projects", default="", help="comma-separated forward-from project ids, used only for the instance-region tiebreak")
     suggest_subnet.set_defaults(func=cmd_suggest_logs_subnet)
 
-    suggest_host = sub.add_parser("suggest-host", help="read-only: which monitored projects can also host the log-forwarding pipeline (networks and each network's subnet regions per project; quickstart needs the network named default, terraform any subnet) - run it before the host-project question so it can suggest them (JSON)")
+    suggest_host = sub.add_parser("suggest-host", help="read-only: which monitored projects can also host the log-forwarding pipeline (networks and each network's subnet regions per project; any network with subnets works in either mode - the quickstart runs on `default` unless the user picks another with --logs-network/--logs-subnetwork) - run it before the host-project question so it can suggest them (JSON)")
     suggest_host.add_argument("--projects", required=True, help="comma-separated monitored project ids")
     suggest_host.set_defaults(func=cmd_suggest_host)
 

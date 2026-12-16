@@ -383,9 +383,9 @@ Auto-instrumentation matrix (Python unless noted):
 
 Also auto-supported (Python): Claude Agent SDK, Strands Agents, vLLM.
 
-When an LLM/AI library is present and the user's goal involves AI/LLM security (prompt injection,
-jailbreaks, guardrails, or unsafe tool calls), **AI Guard** is a situational add alongside LLM
-Observability.
+When an LLM/AI library is present and the user's goal involves runtime AI/LLM security (prompt
+injection, jailbreaks, guardrails, or unsafe tool calls), **AI Guard** leads the recommendation
+(paired with LLM Observability).
 
 ### Networking → NDM vs CNM (Situational)
 - **SNMP / physical or virtual network devices** (routers, switches, firewalls) → **Network Device
@@ -502,7 +502,9 @@ shift decisively to the security suite: lead with Cloud SIEM + Cloud Security Ma
 Code Security / App & API Protection / Workload Protection per the specific signal. If there is **no
 cloud SDK / IaC / centralized-log surface** in the code, do not lead with SIEM/CSPM; lead with the
 *code-level* security products that are supported (**Code Security** for SAST/SCA, **App & API
-Protection** for a public API), and name SIEM/CSPM only as conditional adds.
+Protection** for a public API), and name SIEM/CSPM only as conditional adds. When the security goal
+specifically targets runtime LLM protection (prompt injection, jailbreaks, or guardrails) and the
+codebase uses an LLM library, lead with **AI Guard** instead of SIEM/CSPM.
 
 ### Intent without a supporting stack (the mismatch rule)
 
@@ -533,9 +535,9 @@ Foundation (Infra / Logs / APM) is assumed beneath all of these — name it brie
 **AI / LLM observability** — confidence: well-established
 - Triggers: LLM, GenAI, AI app, chatbot, agent, RAG, prompt, token usage, model latency/cost; an LLM
   client library in the stack.
-- Lead (defining): **LLM Observability**.
-- Situational security lead/add: **AI Guard** when the goal involves prompt injection, jailbreaks,
-  guardrails, or LLM application security (only when an LLM library is in the stack).
+- Lead (defining): **LLM Observability**, or **AI Guard** (ahead of LLM Observability and generic
+  security products) when the goal is runtime LLM security (prompt injection, jailbreaks,
+  guardrails, or unsafe model/tool actions) and an LLM library is in the stack.
 - Strong adds: **APM** + **Log Management**.
 - Do NOT add RUM / DBM / Source Maps unless independently signaled.
 

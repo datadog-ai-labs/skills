@@ -63,8 +63,9 @@ tracer. Exclude it with `DD_INSTRUMENT_SERVICE_WITH_APM=false` in its environmen
 "Remove instrumentation for specific services"): `-e DD_INSTRUMENT_SERVICE_WITH_APM=false` with
 `docker run`, or in the `environment` of the Compose service. This is the Docker counterpart of the
 `admission.datadoghq.com/enabled: "false"` pod label on Kubernetes. Look for these containers before
-the install: an OpenTelemetry SDK in the image's dependency manifest, `OTEL_*` variables
-(`docker inspect <container> --format '{{.Config.Env}}'`), or the OpenTelemetry Operator's or a
+the install: an OpenTelemetry SDK in the image's dependency manifest, the names of `OTEL_*`
+variables (`docker inspect <container> --format '{{range .Config.Env}}{{println (index (split . "=") 0)}}{{end}}'`,
+which prints the names without the values, such as passwords), or the OpenTelemetry Operator's or a
 DDOT SDK's loader in the start command. For their OpenTelemetry setup, use the OpenTelemetry on
 Docker Compose path of the `dd-apm` skill.
 

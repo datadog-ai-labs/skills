@@ -17,7 +17,7 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-SKILLS=("$ROOT"/dd-apm/SKILL.md "$ROOT"/dd-apm/k8s-otel/*/SKILL.md)
+SKILLS=("$ROOT"/dd-apm/SKILL.md "$ROOT"/dd-apm/k8s-otel/*/SKILL.md "$ROOT"/dd-apm/docker-otel/*/SKILL.md)
 REPO=DataDog/opentelemetry-examples
 GUIDE_PATH=guides/kubernetes/configuration/opentelemetry-kube-stack/ddot
 # Rule IDs that the skills name on purpose although the guide has no such rule

@@ -293,8 +293,8 @@ NEBIUS_INSTALL_BIN = Path.home() / ".nebius" / "bin" / "nebius"
 
 _MISSING_CLI_DETAILS = {
     "install_command": (
-        "python3 scripts/setup.py --install-cli (the skill's own installer; "
-        "agent sessions commonly block the curl installer)"
+        "python3 <SKILL_DIR>/scripts/setup.py --install-cli (the skill's "
+        "own installer; agent sessions commonly block the curl installer)"
     ),
     "after_install": (
         "No shell reload is needed; the script uses ~/.nebius/bin/nebius "
@@ -472,7 +472,7 @@ def _nebius_text(args: list[str]) -> str:
 
 
 def _profile() -> dict[str, str]:
-    if shutil.which("nebius") is None and nebius_binary() == "nebius":
+    if nebius_binary() == "nebius":
         raise SetupError(
             "nebius_cli_missing",
             "Install the Nebius CLI and sign in (https://docs.nebius.com/cli/install).",

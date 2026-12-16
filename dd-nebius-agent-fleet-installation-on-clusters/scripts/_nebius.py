@@ -176,7 +176,7 @@ def _run_json(command: list[str]) -> Any:
 
 def _check_cli() -> dict[str, str]:
     """The Nebius CLI must be installed with an authenticated profile."""
-    if shutil.which("nebius") is None and _nebius_binary() == "nebius":
+    if _nebius_binary() == "nebius":
         raise SetupError(
             "nebius_cli_missing",
             "Install the Nebius CLI before installing the Agent fleet.",
@@ -201,9 +201,9 @@ def _check_cli() -> dict[str, str]:
 
 
 def _profile_identity(binary: str | None = None) -> dict[str, str]:
+    """Read only non-secret IDs selected by the Nebius CLI."""
     if binary is None:
         binary = _nebius_binary()
-    """Read only non-secret IDs selected by the Nebius CLI."""
     identity = {
         "profile": _run([binary, "profile", "current"]).stdout.strip(),
         "tenant_id": _run([binary, "config", "get", "tenant-id"]).stdout.strip(),

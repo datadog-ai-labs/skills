@@ -68,7 +68,9 @@ to `~/.nebius/bin/nebius` — no root, no curl, a no-op when the CLI is
 already present — and the scripts find the CLI there even when it is not
 on `PATH`, so no shell reload is needed. Then have the user run
 `nebius profile create` interactively in their own terminal and choose the
-tenant and project. On unsupported systems, point the user to
+tenant and project; after a fresh install the CLI is not on their `PATH`
+yet, so give them `export PATH="$HOME/.nebius/bin:$PATH"` (or a new
+terminal session) first. On unsupported systems, point the user to
 https://docs.nebius.com/cli/install or to Cloud Shell in the Nebius web
 console.
 

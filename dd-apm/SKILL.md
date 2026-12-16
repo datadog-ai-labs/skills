@@ -3,7 +3,7 @@ name: dd-apm
 description: APM - install, onboard, instrument, enable, set up, configure, traces, services, dependencies, performance analysis, Data Streams Monitoring (DSM), queue lag, pipeline latency, OpenTelemetry instrumentation (OTel, OTLP, DDOT SDKs, OpenTelemetry Operator). Use for any request involving Datadog APM setup, instrumentation (SSI, ddtrace, OpenTelemetry, agent install), or analysis.
 alwaysApply: true
 metadata:
-  version: "1.5.1"
+  version: "1.6.0"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,apm,tracing,dsm,data-streams,performance,distributed-tracing,dd-apm,install,onboarding,instrumentation,ssi,agent,opentelemetry,otel,ddot
@@ -35,6 +35,19 @@ Both continue with `.claude/skills/dd-apm/k8s-otel/verify-otel/SKILL.md`, `troub
 > - Removing an OpenTelemetry SDK from the application so that SSI works — ask the user first: they may want to keep OpenTelemetry, and this path keeps it.
 > - Enabling SSI for the workloads that the OpenTelemetry Operator instruments — each of their pods needs the `admission.datadoghq.com/enabled: "false"` label (a label, not an annotation, with the value in quotes), or it gets two SDKs.
 > - Turning on the Datadog Agent's Kubernetes collection (kube-state-metrics core check, events, logs, process collection) next to OpenTelemetry Collectors that already collect the same data — it's collected twice. Follow the guide's Datadog Agent rules (A-xx).
+
+---
+
+**OpenTelemetry on Docker Compose** — trigger when the application runs with Docker Compose (`docker-compose.yml`, `compose.yaml`) and no Kubernetes manifests, and the user mentions OpenTelemetry, OTel, OTLP, DDOT, or an OpenTelemetry Collector, or the services already have OpenTelemetry instrumentation (an OpenTelemetry SDK in a dependency manifest, `OTEL_*` environment variables, an OpenTelemetry Collector service). Also trigger when the user asks to migrate Compose services from Datadog SDKs to OpenTelemetry, OTLP, or DDOT.
+
+This path adds the DDOT Collector (Public Preview) as a Compose service and configures the DDOT SDKs (Preview) in a Compose override file, keeping the OpenTelemetry instrumentation already in place. The sub-skills apply the guide's "Run the OpenTelemetry Collector outside Kubernetes" section, at a pinned revision.
+
+**Immediately read** `.claude/skills/dd-apm/docker-otel/adapt-otel/SKILL.md` now. It continues with `.claude/skills/dd-apm/docker-otel/verify-otel/SKILL.md`, `troubleshoot-otel` on failure, and `onboarding-summary-otel`. Each sub-skill ends by asking the user whether to continue with the next one: follow its `## Done` section, and read the next sub-skill before running it — do not proceed from memory.
+
+> **Common wrong approaches that LOOK like they work but silently fail:**
+> - Editing `docker-compose.yml` in place — the override file keeps the rollback to one command.
+> - `OTEL_SDK_DISABLED=true` next to `dd-java-agent` — it turns the DDOT SDK Java agent off too.
+> - Migrating an application without a Datadog Agent and adding none — the logs of the usual logging libraries stay on the standard output, and nothing sends them to Datadog.
 
 ---
 
@@ -90,6 +103,8 @@ When a request could plausibly fit more than one entry above, use these tiebreak
 | The user asks to enable DDOT, OTLP intake, or an OpenTelemetry Collector in the Datadog Agent itself (the Datadog Helm chart's `datadog.otelCollector`, the `DatadogAgent`'s `features.otelCollector`), without mentioning DDOT SDKs or the OpenTelemetry Operator | Not this skill: the DDOT Collector section of `dd-agent-install-kubernetes`. Don't load the k8s-otel sub-skills |
 | Kubernetes workloads run Datadog SDKs, and the user asks to "migrate" or "modernize" their APM instrumentation without naming OpenTelemetry or SSI | Ask: DDOT SDKs with OpenTelemetry (OpenTelemetry on Kubernetes, `adapt-otel`, which renames some operations: S-13), or SSI to manage the Datadog SDKs (k8s-ssi) |
 | An OpenTelemetry SDK, an OpenTelemetry Collector, or an `Instrumentation` resource is found, and the user asked for Datadog APM without naming SSI or OpenTelemetry | Ask: keep OpenTelemetry (OpenTelemetry on Kubernetes), or move to Datadog-native APM with SSI (k8s-ssi, which requires removing the OpenTelemetry SDK) |
+| Docker Compose project (`docker-compose.yml`, `compose.yaml`), no Kubernetes manifests, and OpenTelemetry mentioned or already in use | OpenTelemetry on Docker Compose (`docker-otel`) |
+| Containers started with `docker run` or scripts, without a Compose file, and OpenTelemetry | The "Run the OpenTelemetry Collector outside Kubernetes" section of Datadog's guide for coding agents; the `docker-otel` sub-skills cover Docker Compose only |
 | OpenTelemetry on a single host, VM, or EC2 instance, with no orchestrator | The "Adapt applications" section of Datadog's guide for coding agents (https://raw.githubusercontent.com/DataDog/opentelemetry-examples/main/guides/kubernetes/configuration/opentelemetry-kube-stack/ddot/ADAPT-EXISTING-CONFIG.md); there's no host sub-skill for OpenTelemetry yet |
 | Mixed cluster: some workloads on OpenTelemetry, others on SSI | k8s-otel for the OpenTelemetry workloads, with the `admission.datadoghq.com/enabled: "false"` pod label; k8s-ssi for the others |
 | Single host, VM, or EC2 with no orchestrator | linux-ssi |

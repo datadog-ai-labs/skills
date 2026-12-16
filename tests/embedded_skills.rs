@@ -226,3 +226,48 @@ fn kubernetes_opentelemetry_skills_pin_one_guide_revision() {
         }
     }
 }
+
+#[test]
+fn docker_opentelemetry_skills_pin_one_guide_revision() {
+    // The Docker Compose path needs the "Run the OpenTelemetry Collector outside Kubernetes" section of the guide,
+    // complete from this revision. Before bumping, run `tools/check-k8s-otel-guide.sh <new revision>`, which also
+    // checks these skills; align this revision with the k8s-otel one when both reach the same.
+    const GUIDE_REV: &str = "GUIDE_REV=5d04e676726d37fc26f050439b85c0acaf34ccd7";
+    let leaves = [
+        "adapt-otel",
+        "verify-otel",
+        "troubleshoot-otel",
+        "onboarding-summary-otel",
+    ];
+
+    for leaf in leaves {
+        let skill = body(DD_APM_SUB_SKILLS, &format!("docker-otel/{leaf}/SKILL.md"));
+        assert_eq!(frontmatter_name(skill), leaf);
+
+        let description = skill
+            .lines()
+            .find_map(|line| line.strip_prefix("description: "))
+            .expect("missing description");
+        let length = description.encode_utf16().count();
+        assert!(
+            length <= 1024,
+            "docker-otel/{leaf} description has {length} characters"
+        );
+
+        assert!(
+            !skill.contains("opentelemetry-examples/main/"),
+            "docker-otel/{leaf} reads the guide from main instead of a pinned revision"
+        );
+        if skill.contains("GUIDE_REV=") {
+            assert!(
+                skill.contains(GUIDE_REV),
+                "docker-otel/{leaf} pins another guide revision"
+            );
+        }
+        // The Docker Compose path doesn't use the Kubernetes tooling
+        assert!(
+            !skill.contains("kubectl "),
+            "docker-otel/{leaf} contains a kubectl command"
+        );
+    }
+}

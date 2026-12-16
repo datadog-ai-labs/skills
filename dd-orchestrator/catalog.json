@@ -2789,7 +2789,8 @@
       "cloud": [],
       "scope": [
         "nodejs",
-        "python"
+        "python",
+        "ruby"
       ],
       "when": "day-1-required",
       "requires": [
@@ -2814,7 +2815,7 @@
       "trigger_products": [],
       "invokes": [],
       "composes": [],
-      "caveat": "Covers Python and Node.js LLM applications sending data through a Datadog Agent; requires the AI Guard onboarding MCP tool to be enabled for the organization.",
+      "caveat": "",
       "source": {
         "repo": "agent-skills",
         "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-instrument-ai-guard/SKILL.md",

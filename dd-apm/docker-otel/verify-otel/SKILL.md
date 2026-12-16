@@ -131,12 +131,12 @@ pup metrics query --query "avg:<RUNTIME_METRIC>{service:<SERVICE_NAME>,env:<ENV>
 The Logs Search API allows 10 requests per 10 seconds: pause between the queries of several services. Check:
 - `service`, `env`, and `version` on each signal, and that the container logs carry the same `service` as the traces (**Service names of the container logs** in the pitfalls of `### Collect the container logs and metrics in Docker Compose`);
 - that the list of services has only the expected ones. For `gorm.db` or `mysql.db` next to a Go service, report whether `DD_TRACE_REMOVE_INTEGRATION_SERVICE_NAMES_ENABLED=true` (`adapt-otel` Step 3) removed them: O-06 says its effect on OTLP spans isn't tested;
-- for JSON logs, that `message` isn't empty, and that the level and the `trace_id` are parsed (**JSON logs** in the same pitfalls);
+- for the container logs, the `source` tag that the service's `resource.opentelemetry.io/datadog.log.source` label sets, not `otlp_log_ingestion` (**`datadog.log.source`** in the same pitfalls), and for JSON logs, that the status, the logger, and the `trace_id` are parsed (**JSON logs** in the same pitfalls);
 - for runtime metrics, the transport that S-07 expects for the language and SDK version, told by the metric name as S-07 describes.
 
 ERROR: the service is missing — wait a few minutes and send traffic again; then `troubleshoot-otel`.
 ERROR: traces arrive but not the logs, or not the first lines of a container — check what collects the container logs (S-10, `### Collect the container logs and metrics in Docker Compose`), then go to `troubleshoot-otel`.
-ERROR: the container logs have an empty `message` — go to `troubleshoot-otel` (**JSON logs** pitfall).
+ERROR: the container logs have `source:otlp_log_ingestion`, or a JSON log has the status `info` whatever its level — go to `troubleshoot-otel` (**`datadog.log.source`** and **JSON logs** pitfalls).
 
 ---
 

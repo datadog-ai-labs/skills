@@ -128,7 +128,7 @@ For the services that already report to Datadog APM, record the `service`, `env`
 pup traces search --query "env:<DD_ENV>" --from 1d --limit 200 | jq -r '.data[]?.attributes | "\(.service) \(.env // "-") \(.custom.version // "-")"' | sort | uniq -c
 ```
 
-Record also how each service logs (plain text or JSON with the trace IDs, S-10), and its health before the change: drive the main flows, preferably with the repository's load generator, so that `verify-otel` tells a pre-existing failure from one that the migration causes.
+Record also how each service logs (plain text, or JSON with the trace IDs, S-10, and which JSON format, such as Logstash or ECS), and its health before the change: drive the main flows, preferably with the repository's load generator, so that `verify-otel` tells a pre-existing failure from one that the migration causes.
 
 Show the inventory to the user as two tables, and **stop for confirmation**:
 
@@ -206,9 +206,9 @@ Write the commands in the README of the change, following `### Roll out and roll
 When the user chose the DDOT Collector for the container logs and metrics in Step 2, apply **Collect them with the DDOT Collector** of the guide's `### Collect the container logs and metrics in Docker Compose`: the volumes of the `ddot-collector` service, the reduced collection of the `dd-agent` service, and the components of its tested `ddot-collector/config.yaml`. Don't write this configuration from memory.
 
 - **Merge** its receivers, processors, and extensions into the configuration of item 1, and its `metrics` and `logs` pipelines with the existing ones, keeping the processor order of the guide.
-- **Adapt** the JSON operators of the example to the log format of each service, recorded in Step 1: the example parses the ECS format of Spring Boot structured logging. Leave them out for plain text logs.
 - **Check** each point of the list that follows the configuration, and put the Docker labels of Unified Service Tagging on each migrated service.
-- **Test** the adapted operators before the rollout, with the user's approval: a throwaway DDOT Collector, a sample log line of the service, and the `debug` exporter.
+- **Log source:** put the `resource.opentelemetry.io/datadog.log.source` label on each service whose logs an integration pipeline parses (**`datadog.log.source`** pitfall), with the `source` of its `com.datadoghq.ad.logs` label when it has one.
+- **Log format:** for a service that logs in JSON, compare its format, recorded in Step 1, with the **JSON logs** pitfall. When the integration pipeline doesn't map it, such as the ECS format for Java, report the options of the pitfall to the user and apply the one they choose; don't change the application's log format or add operators without asking.
 
 ---
 

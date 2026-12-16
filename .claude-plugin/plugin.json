@@ -76,6 +76,7 @@
     "./dd-integration-manage-check/",
     "./dd-instrument-error-tracking/",
     "./dd-instrument-aap/",
+    "./dd-instrument-ai-guard/",
     "./dd-github-copilot-onboarding/",
     "./dd-github-costs-onboarding/",
     "./dd-git-tagging/",

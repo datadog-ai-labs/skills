@@ -2,7 +2,7 @@
 name: agent-install
 description: Install the Datadog Agent on Linux hosts via SSH with Single Step Instrumentation (SSI) enabled — SSI automatically instruments applications for APM without code changes. Only use if no agent is installed yet.
 metadata:
-  version: "1.0.1"
+  version: "1.0.2"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,apm,linux,agent,install,ssi,ssh
@@ -268,7 +268,7 @@ Exit when ALL of the following are true:
 - [ ] User has been informed which services need restarting
 - [ ] User has confirmed they are ready to restart services
 
-Automatically proceed to `enable-ssi` (if services need UST labels configured) or `verify-ssi` (if services have already been restarted) — do not ask the user for permission.
+Ask the user whether to proceed to `enable-ssi` (if services need UST labels configured) or `verify-ssi` (if services have already been restarted). If they decline, tell them which one to run later.
 
 ---
 

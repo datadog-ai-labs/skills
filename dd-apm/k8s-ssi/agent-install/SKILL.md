@@ -2,7 +2,7 @@
 name: agent-install
 description: Install the Datadog Agent on Kubernetes using the Datadog Operator — required before enabling Single Step Instrumentation (SSI), which automatically instruments applications for APM without code changes. Only use if no Datadog Agent is deployed on the cluster yet.
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,apm,kubernetes,agent,operator,install
@@ -251,7 +251,7 @@ Exit when ALL of the following are true:
 - [ ] Agent DaemonSet pods are Running
 - [ ] Step 5 returns no authentication errors
 
-Automatically proceed to `enable-ssi` now — do not ask the user for permission.
+Ask the user whether to proceed to `enable-ssi` now. If they decline, tell them that the Datadog Agent runs but no application is instrumented yet, and that they can run `enable-ssi` later.
 
 ---
 

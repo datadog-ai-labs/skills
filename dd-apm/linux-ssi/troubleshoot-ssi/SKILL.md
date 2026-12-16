@@ -2,7 +2,7 @@
 name: troubleshoot-ssi
 description: Diagnose and fix Single Step Instrumentation (SSI) issues on Linux hosts — SSI automatically instruments applications for APM without code changes. Only use if the agent and SSI are configured but traces are missing or instrumentation is not working.
 metadata:
-  version: "1.0.2"
+  version: "1.0.3"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,apm,linux,ssi,troubleshooting,instrumentation,ld-preload
@@ -399,7 +399,7 @@ pup traces search --query "service:<SERVICE_NAME>" --from 15m --limit 5
 pup metrics query --query "sum:trace.*.request.hits{host:<DD_HOSTNAME>,service:<SERVICE_NAME>}.as_count()" --from 15m
 ```
 
-If there are no new injection errors and traces are arriving — resolved. Automatically proceed to `onboarding-summary` now — do not ask the user for permission.
+If there are no new injection errors and traces are arriving — resolved. Offer to generate the onboarding report with `onboarding-summary`. If the user declines, tell them that they can run it later.
 
 ERROR: Still failing — return to Step 2 with updated hypotheses.
 

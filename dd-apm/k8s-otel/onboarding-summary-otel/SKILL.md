@@ -2,7 +2,7 @@
 name: onboarding-summary-otel
 description: Generate the DDOT (Datadog OpenTelemetry) onboarding report on Kubernetes - the status of every rule of Datadog's guide for coding agents (applied, already satisfied, skipped, blocked), the per-application evidence of each signal, the placeholders and blocked changes left for their owners, and deep links into Datadog. Only use after adapt-otel, and verify-otel or troubleshoot-otel, have run.
 metadata:
-  version: "1.0.0"
+  version: "1.0.2"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,apm,kubernetes,opentelemetry,otel,ddot,summary,verification
@@ -17,6 +17,7 @@ Invoke this skill when:
 - `verify-otel` recorded a result for every workload
 - `troubleshoot-otel` resolved the failures, or reported them as `blocked`
 - `adapt-otel` prepared changes that aren't deployed yet: report them, with the verification as `untested`
+- The user declined `verify-otel` after the rollout: report the verification as `untested`
 - The user asks "is everything working?" or "what's left?" after an OpenTelemetry onboarding
 
 ---
@@ -40,7 +41,7 @@ Fill in every value from the recorded output. Don't leave a placeholder unfilled
 
 **DDOT onboarding on `<K8S_CLUSTER_NAME>`**
 
-DDOT SDKs are in Preview, and the DDOT Collector deployed by the OpenTelemetry Operator is in Public Preview.
+DDOT SDKs are in Preview, the DDOT Collector deployed by the OpenTelemetry Operator is in Public Preview, and the DDOT Full-Host Profiler, when installed, is in Limited Availability.
 
 **Rules** (guide revision `<GUIDE_REV>`)
 

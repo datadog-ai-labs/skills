@@ -2,7 +2,7 @@
 name: enable-ssi
 description: Configure Unified Service Tags and verify Single Step Instrumentation (SSI) injection on Linux hosts — SSI automatically instruments applications for APM without code changes. Only use if the Datadog Agent is already installed.
 metadata:
-  version: "1.1.0"
+  version: "1.1.1"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,apm,linux,ssi,instrumentation,single-step,ld-preload,ust
@@ -242,7 +242,7 @@ Exit when ALL of the following are true:
 - [ ] `DD_SERVICE`, `DD_ENV`, `DD_VERSION` present in `/proc/<PID>/environ`
 - [ ] Service is running and healthy
 
-Automatically proceed to `verify-ssi` now — do not ask the user for permission.
+Ask the user whether to proceed to `verify-ssi` now. If they decline, tell them that they can run `verify-ssi` later.
 
 ---
 

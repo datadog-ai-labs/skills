@@ -2,7 +2,7 @@
 name: install-otel
 description: Install DDOT (Datadog OpenTelemetry) on a Kubernetes cluster that runs neither an OpenTelemetry Collector, the OpenTelemetry Operator, nor a Datadog Agent - the OpenTelemetry Operator, the DDOT Collector, DDOT SDK injection, and a Datadog Agent for the DDOT SDK add-ons - with the OpenTelemetry Kube Stack DDOT installer. Only use when the dd-apm router or adapt-otel selected the install path.
 metadata:
-  version: "1.0.1"
+  version: "1.0.3"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,apm,kubernetes,opentelemetry,otel,ddot,install,opentelemetry-operator
@@ -16,7 +16,7 @@ metadata:
 
 > **Silent failure risk:** the installer stops when it finds an OpenTelemetry Operator or a Datadog Operator that it didn't install. Don't work around it by deleting the existing operator: that cluster has an existing setup, so use `adapt-otel` instead.
 
-This path installs Datadog's recommended OpenTelemetry setup. DDOT SDKs are in Preview, the DDOT Collector deployed by the OpenTelemetry Operator is in Public Preview, and the optional DDOT Full Host Profiler is in Limited Availability (LA). Tell the user these statuses in the confirmation of Step 1.
+This path installs Datadog's recommended OpenTelemetry setup. DDOT SDKs are in Preview, the DDOT Collector deployed by the OpenTelemetry Operator is in Public Preview, and the optional DDOT Full-Host Profiler is in Limited Availability (LA). Tell the user these statuses in the confirmation of Step 1.
 
 ## Triggers
 
@@ -69,7 +69,7 @@ Do not ask the user for information you can find yourself.
 | `DD_SITE` | Ask the user, or read it from an existing Datadog configuration in the repository. Default `datadoghq.com` |
 | `DEPLOYMENT_ENVIRONMENT_NAME` | The environment of the workloads (`deployment.environment.name`), for example from the namespaces or the repository's deployment config. Default `production` |
 | `APPLY_MODE` | `gitops` when Argo CD or Flux manages the cluster (`kubectl get applications.argoproj.io --all-namespaces` and `kubectl get kustomizations.kustomize.toolkit.fluxcd.io --all-namespaces`, one command per type: a combined one fails as a whole when one type doesn't exist), or the repository holds the Helm values and manifests of the cluster components of this target cluster, not of another one, such as the Terraform of a cloud cluster; otherwise `script` |
-| `HOST_PROFILER` | `false` by default: the DDOT SDKs have the Continuous Profiler. `true` only when the user asks for the DDOT Full Host Profiler, for whole-host profiling (Linux nodes with kernel 5.10 or later, Kubernetes 1.30 or later) |
+| `HOST_PROFILER` | `false` by default: the DDOT SDKs have the Continuous Profiler. `true` only when the user asks for the DDOT Full-Host Profiler, for whole-host profiling (Linux nodes with kernel 5.10 or later, Kubernetes 1.30 or later) |
 | `DD_AGENT_ENABLED` | `true` by default: the Datadog Agent for the DDOT SDK add-ons. `false` only when the user doesn't want the add-ons |
 
 ---
@@ -225,7 +225,7 @@ Exit when ALL of the following are true:
 - [ ] The installation was applied by the script, or delivered or reported as `blocked` for the owner of the GitOps repository (Step 3)
 - [ ] The OpenTelemetry Collectors, the OpenTelemetry Operator, the Datadog Operator, and the Datadog Agent are running (Step 4)
 
-When all checks pass, automatically proceed to `.claude/skills/dd-apm/k8s-otel/adapt-otel/SKILL.md` to instrument the applications — do not ask the user for permission.
+When all checks pass, report the verified installation and ask the user whether to proceed to `.claude/skills/dd-apm/k8s-otel/adapt-otel/SKILL.md` to instrument the applications. If they decline, tell them that no application is instrumented yet: the `Instrumentation` injects the DDOT SDKs only into annotated workloads, and they can run `adapt-otel` later.
 
 ---
 

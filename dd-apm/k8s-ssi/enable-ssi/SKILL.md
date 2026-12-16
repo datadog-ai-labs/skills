@@ -2,7 +2,7 @@
 name: enable-ssi
 description: Enable Single Step Instrumentation (SSI) on Kubernetes — automatically instruments applications for APM without code changes. Only use if the Datadog Agent is already running on the cluster — if not, use agent-install first.
 metadata:
-  version: "1.2.0"
+  version: "1.2.1"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,apm,kubernetes,ssi,instrumentation,single-step
@@ -311,7 +311,7 @@ Exit when ALL of the following are true:
 - [ ] User has been informed about Unified Service Tags (UST) and how to apply them if desired
 - [ ] Scope confirmed: which workloads are instrumented, which were skipped and why
 
-Automatically proceed to `verify-ssi` now — do not ask the user for permission.
+Ask the user whether to proceed to `verify-ssi` now. If they decline, tell them that they can run `verify-ssi` later.
 
 ---
 

@@ -2,7 +2,7 @@
 name: verify-ssi
 description: Verify Single Step Instrumentation (SSI) is working end-to-end on Kubernetes — SSI automatically instruments applications for APM without code changes. Only use after enable-ssi has run.
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,apm,kubernetes,ssi,verification,instrumentation
@@ -171,7 +171,7 @@ Exit when ALL of the following are true:
 
 If any check fails, go to `troubleshoot-ssi`.
 
-When all steps pass, automatically proceed to `onboarding-summary` now — do not ask the user for permission.
+When all steps pass, offer to generate the onboarding report with `onboarding-summary`. If the user declines, tell them that they can run it later.
 
 ---
 

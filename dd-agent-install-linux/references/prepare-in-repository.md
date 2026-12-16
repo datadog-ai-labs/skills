@@ -80,7 +80,7 @@ profiling or Data Streams unless asked, and with library pins only when versions
 | `infra` | none | Infrastructure metrics are always on. |
 | `apm` | `DD_APM_INSTRUMENTATION_ENABLED=host`<br>`DD_DATA_STREAMS_ENABLED=true`<br>`DD_PROFILING_ENABLED=auto`<br>`DD_APM_INSTRUMENTATION_LIBRARIES=java:1,python:4,js:5,php:1,dotnet:3,ruby:2` | Host Single Step Instrumentation. The script runs the Datadog installer, which installs only the listed tracer libraries at those major versions and writes the Data Streams and profiling defaults to `/etc/datadog-agent/application_monitoring.yaml` for instrumented processes. |
 | `logs` | `DD_LOGS_CONFIG_PROCESS_COLLECT_ALL=true` | Turns on the Logs Agent and automatic process-log discovery, with privileged access to process log files. Add `DD_PRIVILEGED_LOGS_ENABLED=false` to keep discovery without privileged access. |
-| `otel` | `DD_OTELCOLLECTOR_ENABLED=true` | Installs the bundled OpenTelemetry Collector, which needs Agent 7.69.3 or later. |
+| `otel` | `DD_OTELCOLLECTOR_ENABLED=true` | Installs the bundled OpenTelemetry Collector, which needs Agent 7.69.3 or later (a floor not yet confirmed in the release notes). |
 
 Add `DD_ENV=<env>` when an environment was supplied. When the user or the run gives tracer
 versions, use them in the same `language:version` form.

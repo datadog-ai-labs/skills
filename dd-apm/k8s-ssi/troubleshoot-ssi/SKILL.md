@@ -2,7 +2,7 @@
 name: troubleshoot-ssi
 description: Diagnose and fix Single Step Instrumentation (SSI) issues on Kubernetes — SSI automatically instruments applications for APM without code changes. Only use if the agent and SSI are already configured but traces are missing or instrumentation is not working.
 metadata:
-  version: "1.0.1"
+  version: "1.0.2"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,apm,kubernetes,ssi,troubleshooting,instrumentation
@@ -409,7 +409,7 @@ pup traces search --query "service:<SERVICE_NAME>" --from 1h --limit 5
 pup fleet tracers list --filter "service:<SERVICE_NAME>"
 ```
 
-If traces are arriving — resolved (the service may take a minute to reappear in `pup fleet tracers list`; an empty tracers list immediately after the restart is expected telemetry lag, not a failure). Automatically proceed to `onboarding-summary` now — do not ask the user for permission.
+If traces are arriving — resolved (the service may take a minute to reappear in `pup fleet tracers list`; an empty tracers list immediately after the restart is expected telemetry lag, not a failure). Offer to generate the onboarding report with `onboarding-summary`. If the user declines, tell them that they can run it later.
 
 ERROR: No traces arriving — return to Step 2 with the new triage data and form updated hypotheses.
 

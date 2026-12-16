@@ -2,7 +2,7 @@
 name: troubleshoot-otel
 description: Troubleshoot DDOT (Datadog OpenTelemetry) on Kubernetes when verify-otel fails - SDK not injected or not loaded, two SDKs in one pod, OTLP endpoint unreachable, a signal missing in Datadog, wrong service identity, duplicates, or a known gap of Datadog's guide for coding agents. Hypothesis-driven, read-only first.
 metadata:
-  version: "1.0.0"
+  version: "1.0.2"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,apm,kubernetes,opentelemetry,otel,ddot,troubleshooting
@@ -59,7 +59,7 @@ Before investigating, state your ranked hypotheses from `FAILED_CHECK`, then che
 |---|---|---|---|
 | No `opentelemetry-auto-instrumentation-*` init container | The pod predates the annotation; the annotation names no or the wrong `Instrumentation`; the OpenTelemetry Operator webhook isn't running | `kubectl get pod -o jsonpath='{.metadata.annotations}'`, `kubectl get instrumentations -A`, `kubectl logs` of the OpenTelemetry Operator | O-05 |
 | Init container present, no `DATADOG TRACER CONFIGURATION` line | The SDK didn't load: unsupported runtime (DDOT SDK for Node.js 6.x needs Node.js 22), a second loader, an image without the expected shell or libc | `DD_TRACE_DEBUG=true` on one pod, then look for `Found incompatible runtime` | — |
-| Pods restart, or `OOMKilled`, after the injection | The SDK's memory overhead, such as the non-heap memory of the DDOT Java agent, on top of a heap sized for the old limit | `kubectl describe pod`: the last state and the memory limit; the heap settings, such as `-XX:MaxRAMPercentage` | — |
+| Pods restart, or `OOMKilled`, after the injection | The SDK's memory overhead, such as the non-heap memory of the DDOT SDK Java agent, on top of a heap sized for the old limit | `kubectl describe pod`: the last state and the memory limit; the heap settings, such as `-XX:MaxRAMPercentage` | — |
 | `datadog-lib-*` and `opentelemetry-auto-instrumentation-*` in one pod | SSI and the OpenTelemetry Operator both instrument it | Pod labels: `admission.datadoghq.com/enabled: "false"` missing, or set as an annotation | A-04, O-05 |
 | Two Java agents, or the Java agent bundled in the image plus injection | Duplicate activation | `JAVA_TOOL_OPTIONS` and the startup command: `kubectl exec ... -- cat /proc/1/cmdline` | S-09 |
 | OTLP check returns `000` | Wrong endpoint host or port, a NetworkPolicy, or the OpenTelemetry Collector isn't deployed | The OTLP check of `adapt-otel` Step 4, `kubectl get svc,networkpolicy -n <COLLECTOR_NAMESPACE>` | C-13, S-12 |
@@ -72,7 +72,7 @@ Before investigating, state your ranked hypotheses from `FAILED_CHECK`, then che
 | Each log line twice | OTLP logs and the Datadog Agent both collect them | `DD_LOGS_OTEL_ENABLED`, `OTEL_LOGS_EXPORTER`, the Datadog Agent's log collection | S-10 |
 | Duplicates or old attributes just after the rollout | The old pods keep sending with their previous SDK while they terminate | The `k8s.pod.name` of the data: compare with the pods created after `ROLLOUT_TIME` | — |
 | Kubernetes metrics twice | The Datadog Agent and the OpenTelemetry Collectors both collect them | The `DatadogAgent` features, and the Datadog Agent's `container`, `kubelet`, and `docker` core checks, which A-01 doesn't cover: `kubectl exec <Datadog Agent pod> -n datadog -c agent -- agent status` | A-01 |
-| Live Debugger, Dynamic Instrumentation, or the Continuous Profiler don't work | No Datadog Agent for the add-ons, or the SDK can't reach it | `DD_AGENT_HOST`, TCP 8126 from the pod | S-02, A-03 |
+| Live Debugger, Dynamic Instrumentation, the Continuous Profiler, or Data Streams Monitoring don't work | No Datadog Agent for the add-ons, or the SDK can't reach it | `DD_AGENT_HOST`, TCP 8126 from the pod | S-02, A-03 |
 
 ### Claude runs
 
@@ -98,7 +98,7 @@ ERROR: `403` from the Datadog exporter — the API key in the Secret is wrong or
 
 ## Done
 
-Exit when every failed check of `verify-otel` passes after a fix, or is reported as `blocked` with the gap or the owner, then go to `.claude/skills/dd-apm/k8s-otel/onboarding-summary-otel/SKILL.md`.
+Exit when every failed check of `verify-otel` passes after a fix, or is reported as `blocked` with the gap or the owner. Then offer to generate the onboarding report with `.claude/skills/dd-apm/k8s-otel/onboarding-summary-otel/SKILL.md`; if the user declines, tell them that they can run it later.
 
 ---
 

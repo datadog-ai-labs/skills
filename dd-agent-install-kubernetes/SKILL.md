@@ -2,7 +2,7 @@
 name: dd-agent-install-kubernetes
 description: Installs the Datadog Agent on a Kubernetes cluster - EKS (including Fargate), AKS, GKE (including Autopilot), OpenShift, Oracle OKE, VMware Tanzu (TKG), Rancher, minikube, kind, or self-managed - through the Datadog Operator, the Helm chart, or Terraform, either on the live cluster now or by preparing the install in the repository (manifests, Kustomize, Helm values, Terraform, Pulumi, Ansible) for the user to deploy. Metrics, logs from every container, and APM trace intake are on by default; Single Step Instrumentation, the OpenTelemetry collector, and other products are opt-in. Use when the user wants to install, set up, or prepare the Datadog Agent on Kubernetes, monitor their pods or cluster, collect Kubernetes logs, or add Datadog to the cluster's IaC. Not for an SSI-first APM install (use `dd-apm/k8s-ssi` `agent-install`), cloud provider integrations, standalone hosts, or plain Docker. Installing now needs a valid API key and application key; run `dd-account-setup` first if they are missing.
 metadata:
-  version: "1.1.0"
+  version: "1.1.1"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,agent,kubernetes,k8s,eks,aks,gke,openshift,oke,tkg,rancher,terraform,minikube,kind,kustomize,pulumi,ansible
@@ -703,7 +703,7 @@ serviceDiscovery:
   enabled: true
 ```
 
-**DDOT Collector bundled in the Datadog Agent** (DDOT is Datadog OpenTelemetry) - replaces a side-car OTel collector. To deploy the DDOT Collector with the OpenTelemetry Operator instead, and instrument the applications with DDOT SDKs, use the **OpenTelemetry on Kubernetes** path of `dd-apm`:
+**DDOT Collector bundled in the Datadog Agent** (DDOT is Datadog OpenTelemetry) - replaces a sidecar OpenTelemetry Collector. To deploy the DDOT Collector with the OpenTelemetry Operator instead, and instrument the applications with DDOT SDKs, use the **OpenTelemetry on Kubernetes** path of `dd-apm`:
 ```yaml
 otelCollector:
   enabled: true
@@ -715,9 +715,9 @@ otelCollector:
       containerPort: 4318
       hostPort: 4318
 ```
-Enable it only when the user asks for OpenTelemetry, OTLP intake, or DDOT. It needs Agent 7.67.0 or
+Enable it only when the user asks for OpenTelemetry, OTLP intake, or DDOT. It needs Datadog Agent 7.67.0 or
 later. Do not enable it when the cluster already runs a standalone OpenTelemetry Collector on host
-ports 4317 and 4318, unless the user wants DDOT to replace it: the ports would conflict. The Agent
+ports 4317 and 4318, unless the user wants DDOT to replace it: the ports would conflict. The Datadog Agent
 then receives OTLP on each node's host ports 4317 (gRPC) and 4318 (HTTP). Pointing applications at
 it is app-side work: run the `dd-instrument-otel` skill for that (see *Running another skill*). When
 that skill is not available, report the app-side wiring as remaining work.

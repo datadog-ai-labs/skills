@@ -108,6 +108,8 @@ Load `## Instructions for coding agents`, `### Run the OpenTelemetry Collector o
 
 ```bash
 docker compose -f <COMPOSE_FILE> config --services
+# dd-shim: APM Instrumentation (Single Step Instrumentation) injects a Datadog tracer into every new container of this host
+docker system info --format '{{.DefaultRuntime}}'
 docker compose -f <COMPOSE_FILE> ps --format 'table {{.Service}}\t{{.Image}}\t{{.State}}\t{{.Status}}'
 # The effective environment of each running service: what the image, env_file, and environment give together
 docker compose -f <COMPOSE_FILE> exec <SERVICE> env | grep -E '^(DD|OTEL|JAVA_TOOL_OPTIONS|NODE_OPTIONS)' | sed -E 's/(KEY|TOKEN)=.*/\1=<redacted>/'
@@ -180,6 +182,7 @@ Work on a new branch; don't run the application with the changes yet. Load the w
    - `OTEL_EXPORTER_OTLP_ENDPOINT=http://ddot-collector:4318`, and `DD_AGENT_HOST` pointed at the Datadog Agent service for the add-ons (S-02);
    - the service identity: `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` (`deployment.environment.name`, `service.version`), set from the same variables as `DD_SERVICE`, `DD_ENV`, and `DD_VERSION`, which stay (S-11). Also the Docker labels of Unified Service Tagging, `com.datadoghq.tags.service`, `com.datadoghq.tags.env`, and `com.datadoghq.tags.version`, from the same variables, so that the Datadog Agent tags the container logs ([Unified Service Tagging](https://docs.datadoghq.com/getting_started/tagging/unified_service_tagging/?tab=docker));
    - `depends_on: [ddot-collector]`;
+   - when the Docker daemon's default runtime is `dd-shim` (Step 1): `DD_INSTRUMENT_SERVICE_WITH_APM=false`, so that APM Instrumentation doesn't inject a second Datadog tracer next to the DDOT SDK or the OpenTelemetry SDK ([Single Step APM Instrumentation on Docker](https://docs.datadoghq.com/tracing/trace_collection/automatic_instrumentation/single-step-apm/docker/), "Remove instrumentation for specific services");
    - for a JVM with `dd-java-agent`: no `OTEL_SDK_DISABLED`; the in-app SDK disabled in the application's configuration (Step 2).
 4. **Image changes**, when the SDK isn't in the image: following `### 2. Install or reuse one SDK` and S-09, with a pinned SDK version.
 

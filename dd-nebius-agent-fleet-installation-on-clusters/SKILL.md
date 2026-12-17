@@ -2,7 +2,7 @@
 name: dd-nebius-agent-fleet-installation-on-clusters
 description: Install the Datadog Agent on the Nebius Managed Kubernetes clusters of a tenant that is already connected to Datadog, so container monitoring and APM telemetry flow into Datadog without connecting to each cluster or running Helm yourself. Discovers the tenant's integrated account and its clusters, asks which clusters to cover and which API key the Agents should use, and creates one managed install rule that Datadog's Operator rollout applies to those clusters. Use when the user wants Datadog monitoring on their Nebius Kubernetes clusters, wants to install the Datadog Agent fleet on Nebius, or wants container or APM telemetry from Nebius MK8s clusters.
 metadata:
-  version: "0.1.1"
+  version: "0.3.0"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,nebius,kubernetes,mk8s,agent,installation,containers,apm,monitoring,fleet
@@ -55,12 +55,24 @@ an error. Nothing else in this skill runs — not even read-only discovery
 
 **The Nebius CLI (`nebius`).** Installed and authenticated, with a profile
 whose tenant and project cover the clusters. Check `command -v nebius`; if
-it is missing, follow the install and authentication steps in the
-`dd-nebius-integration` skill's preflight: install with
-`curl -sSL https://artifacts.nebius.cloud/cli/install.sh | bash` (ask
-before running), reload the shell, then have the user run
+it is missing, ask before running the skill's own installer (agent sessions
+commonly block `curl`, so the official remote-script installer is refused
+even when the user approves it):
+
+```bash
+python3 <SKILL_DIR>/scripts/setup.py --install-cli
+```
+
+It downloads the CLI binary Nebius publishes, verifies it, and installs it
+to `~/.nebius/bin/nebius` — no root, no curl, a no-op when the CLI is
+already present — and the scripts find the CLI there even when it is not
+on `PATH`, so no shell reload is needed. Then have the user run
 `nebius profile create` interactively in their own terminal and choose the
-tenant and project.
+tenant and project; after a fresh install the CLI is not on their `PATH`
+yet, so give them `export PATH="$HOME/.nebius/bin:$PATH"` (or a new
+terminal session) first. On unsupported systems, point the user to
+https://docs.nebius.com/cli/install or to Cloud Shell in the Nebius web
+console.
 
 **Pup.** Required and authenticated on the site dd-env.sh resolved.
 Exported `DD_API_KEY` and `DD_APP_KEY` replace only rule-write
@@ -134,7 +146,8 @@ each means, so do not re-derive or re-explain them.
 
 ## Phase 1: Determine scope
 
-- **Clusters:** multi-select from the discovered clusters, including an
+- **Clusters:** one `AskUserQuestion` question with `multiSelect: true`, one
+  option per discovered cluster, including an
   "All clusters in the tenancy" option. Selecting all (the default
   recommendation) covers current and future clusters. Selecting specific
   clusters requires a label or region that isolates them; the script
@@ -144,9 +157,13 @@ each means, so do not re-derive or re-explain them.
   than the question tool can show, rely on the tool's built-in **Other**
   choice for unlisted clusters — never add a custom "Other — type X"
   option, which renders with no place to type and returns an empty value.
-- **Datadog API key:** single-select from the discovered API-key names.
-  This is the key the installed Agents use, not an authentication key for
-  this flow.
+- **Datadog API key:** one `AskUserQuestion` question (single choice), one
+  option per discovered API-key name. When discovery returns exactly one key,
+  state it plainly and ask a two-option confirm — **Yes, use <key name>** /
+  **No — use a different one** — instead of a one-option question; on **No**
+  the different key name is typed into the question's built-in **Other**
+  choice. This is the key the installed Agents use, not an authentication key
+  for this flow.
 
 When discovery reports an `existing_rule`, still ask — the local cluster
 list may be incomplete, and the rule's current coverage may not match the
@@ -168,8 +185,8 @@ the options:
   [Change an existing rule](#change-an-existing-rule), which writes only
   the rule's exact exceptions.
 
-For a new rule (or the replacement after `--remove-rule`), use the
-interactive question tool once for approval:
+For a new rule (or the replacement after `--remove-rule`), use
+`AskUserQuestion` once for approval:
 
 - **Title:** `Approve Nebius agent fleet installation`
 - **Question:** `Please confirm your Datadog Agent Remote Installation Selection:
@@ -214,13 +231,22 @@ remediation, asking before any login or destructive command. A
 ## Change an existing rule
 
 Reached when the user picks **Other** (cluster names) in the coverage
-question above. Show the rule's `rule_coverage` table (Phase 0), then use
-one interactive question form:
+question above. Show the rule's `rule_coverage` table (Phase 0), then
+collect the change with `AskUserQuestion`:
 
-- **Clusters to add:** multi-select from the **Not covered** and
-  **Excluded** clusters.
-- **Clusters to remove:** multi-select from the **Included** clusters.
+- **Clusters to add:** candidates are **Not covered** and **Excluded**
+  clusters.
+- **Clusters to remove:** candidates are **Included** clusters.
   Removing a cluster uninstalls the Agent from it.
+
+Omit a group with no candidates: a rule that already covers every visible
+cluster asks only the remove question. For a group with a single
+candidate, ask a two-option confirmation instead of a one-option
+question — **Yes, add <CLUSTER>** / **No, skip adding**, or **Yes, remove
+<CLUSTER>** / **No, skip removing**. Otherwise ask a question with
+`multiSelect: true` holding two to four clusters, splitting larger groups
+across successive calls and combining the selections. Keep add and remove
+selections separate.
 
 Preview the change without writing anything:
 
@@ -231,7 +257,7 @@ python3 <SKILL_DIR>/scripts/setup.py --update-rule <RULE_ID> \
 
 Pass only the flags with a selection. A `no_change` status means every
 selected cluster is already where the user wants it (see `unchanged`);
-report that and stop. Otherwise use the interactive question tool once
+report that and stop. Otherwise use `AskUserQuestion` once
 for approval:
 
 - **Title:** `Approve install rule change`

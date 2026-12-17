@@ -39,7 +39,7 @@ from _datadog import (  # noqa: E402
     _update_rule,
     _validate_pup,
 )
-from _nebius import _check_cli, _list_clusters  # noqa: E402
+from _nebius import _check_cli, _list_clusters, install_nebius_cli  # noqa: E402
 from _rule_query import RuleQuery, compose_rule_query, parse_rule_query  # noqa: E402
 
 # `nebius-cloud:mk8s:<region>:<tenant>:cluster/<id>`; the id goes into the
@@ -862,6 +862,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--install-cli",
+        action="store_true",
+        help="Install the Nebius CLI from Nebius's official artifacts into "
+        "~/.nebius/bin (no curl, no root), then exit. Idempotent.",
+    )
+    parser.add_argument(
         "--query",
         help=(
             "Rule query on cluster labels or region (for example "
@@ -934,6 +940,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         flag
         for flag, value in (
             ("--install", args.install),
+            ("--install-cli", args.install_cli),
             ("--status", args.status),
             ("--remove-rule", args.remove_rule),
             ("--update-rule", args.update_rule),
@@ -967,7 +974,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     try:
         args = parse_args(argv)
-        if args.status:
+        if args.install_cli:
+            emit(install_nebius_cli())
+        elif args.status:
             emit(_status(args.status))
         elif args.remove_rule:
             emit(_remove_rule(args.remove_rule))

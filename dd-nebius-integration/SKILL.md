@@ -16,7 +16,9 @@ metadata:
 Use `scripts/setup.py` relative to this file. It owns discovery, deterministic
 selection, access checks, credential handling, duplicate prevention,
 one-shot registration, verification, and cleanup. Do not reproduce its Nebius
-or Datadog reads or writes.
+or Datadog reads or writes, with one exception: the log-stream update in
+[Adding missing streams to an existing account](#adding-missing-streams-to-an-existing-account),
+which the script deliberately does not perform.
 
 ## Phase 0: Preflight
 
@@ -68,14 +70,19 @@ sudo install -m 0755 ./pup /usr/local/bin/pup &&
 pup auth login
 ```
 
-**Datadog org.** Always establish the run's org with a fresh `pup auth login`
-before setup — run it in the background, tell the user to complete the browser
-login (this is where they select the org), and wait for it to finish. Do not
-ask the user which org to target, and do not infer the org from the stored
-session: `pup auth status`'s `org` (`null` for the default session) and the
-login's "Hinting org UUID" line are stored defaults, not the org the fresh
-token will belong to. If the user selected a named Pup organization session,
-run setup with the `DD_ORG` environment variable set to that session's name.
+**Datadog org.** Only run `pup auth login` when pup is not already
+authenticated. When `pup auth status` reports `authenticated: true`, skip the
+login and use the existing session; the run's org is the org that session
+belongs to, confirmed with the user in the step below. When pup is not
+authenticated, or its token is expired or invalid, establish the run's org
+with a fresh `pup auth login` — run it in the background, tell the user to
+complete the browser login (this is where they select the org), and wait for
+it to finish. Do not ask the user which org to target, and do not infer the
+org from the stored session: `pup auth status`'s `org` (`null` for the default
+session) and the login's "Hinting org UUID" line are stored defaults, not the
+org a fresh token will belong to. If the user selected a named Pup
+organization session, run setup with the `DD_ORG` environment variable set to
+that session's name.
 
 **Python and OpenSSL.** The scripts need Python 3.9 or later. `openssl` is used
 only to reconcile an ambiguous authorized-key creation; if it is missing, tell
@@ -148,7 +155,7 @@ Then ask once with the host's native selector:
 ## Workflow
 
 ```
-- [ ] 1. Preflight: pup >= 2, fresh `pup auth login` completed (org selected in the browser), python3 >= 3.9, nebius installed (on PATH or at `~/.nebius/bin/nebius`) with a profile
+- [ ] 1. Preflight: pup >= 2, authenticated pup session (`pup auth login` only when not already authenticated), python3 >= 3.9, nebius installed (on PATH or at `~/.nebius/bin/nebius`) with a profile
 - [ ] 2. Gather log streams (two multi-select questions) and account tags (one question) in one form
 - [ ] 3. One approval question
 - [ ] 4. Run setup.py; handle the result per "Results"
@@ -258,10 +265,21 @@ The script prints one JSON object. Report every returned warning to the user.
   were made. Show them, ask the tags question again, and rerun.
 - `datadog_tenant_already_registered` or `datadog_account_mismatch` → no Nebius
   writes were made. Show the `name` and `enabled_services` of
-  `error.details.existing_account`. The script never updates or replaces a
-  Datadog Nebius account, so ask the user how to proceed (for example, by
-  reviewing that account in Datadog's Nebius Cloud integration tile), and do
-  not rerun the script unchanged.
+  `error.details.existing_account`, including how many of the requested
+  streams it already collects. The script never updates or replaces a Datadog
+  Nebius account, so ask the user how to proceed — offer "Add the missing
+  streams (recommended)" when the account's `enabled_services` differ from
+  the requested streams, alongside "Keep the existing account (leave it as it
+  is)" and "Review it in Datadog's Nebius Cloud integration tile" — and do
+  not rerun the script unchanged. On "Add the missing streams", perform the
+  update yourself as described in
+  [Adding missing streams to an existing account](#adding-missing-streams-to-an-existing-account)
+  and report the outcome it prescribes. When the user keeps the existing
+  account, the run is a success, not a failure: report a success outcome
+  whose message says the tenant is already connected, names the kept account,
+  and notes it collects `<N>` of the `<M>` requested log streams, with the
+  rest addable later in Datadog's Nebius Cloud integration tile. The mismatch
+  details ride the message, never the outcome.
 - `duplicate_datadog_accounts` → several Datadog Nebius accounts use this
   tenant; show `error.details.account_ids` and ask the user to resolve them in
   Datadog's Nebius Cloud integration tile before rerunning.
@@ -283,6 +301,51 @@ The script prints one JSON object. Report every returned warning to the user.
   `message`, and rerun once the user has fixed the cause.
 - Any other error → report `reason` and `message`, and follow
   [Security and recovery](#security-and-recovery) before any rerun.
+
+### Adding missing streams to an existing account
+
+Use this when the user chose "Add the missing streams" for an existing
+account. Send one update through `pup api` to the Datadog Nebius accounts API,
+using the account's `id` from `error.details.existing_account`, with
+`enabled_services` set to the union of the account's current
+`enabled_services` and the requested streams:
+
+```bash
+pup api --no-envelope --output json --method PATCH --input - \
+  /api/v2/integration-interfaces/nebius-cloud/accounts/<ACCOUNT_ID> <<'JSON'
+{
+  "data": {
+    "type": "integration-account",
+    "id": "<ACCOUNT_ID>",
+    "attributes": {
+      "dataflows": {
+        "nebius-cloud-logs": {
+          "settings": {
+            "enabled_services": ["<EVERY CURRENTLY ENABLED STREAM AND EVERY REQUESTED STREAM>"]
+          }
+        }
+      }
+    }
+  }
+}
+JSON
+```
+
+The union matters: the update replaces the list, so a currently enabled
+stream omitted from it would be disabled. The update must change nothing
+else — do not include the account's `name`, `authentication`, `settings`, or
+any dataflow other than `nebius-cloud-logs`, and never send credentials,
+keys, tags, resource collection, or service quota collection. The API
+changes only the fields provided, so the payload above leaves the service
+account, its key, and every other setting untouched.
+
+Then read the account back with `pup api --no-envelope --output json
+/api/v2/integration-interfaces/nebius-cloud/accounts/<ACCOUNT_ID>` and
+confirm `data.attributes.dataflows.nebius-cloud-logs.settings.enabled_services`
+now includes every requested stream. On success, report a success outcome
+naming the account and the streams it added; if the update or the read-back
+fails, report the failure with the API's error and do not retry
+automatically.
 
 ## Security and recovery
 

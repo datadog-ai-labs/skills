@@ -69,6 +69,18 @@ sensitive variable `lfo_datadog_api_key` via `TF_VAR_lfo_datadog_api_key` (still
 variable, never a `-var=` command line; it does land in Terraform state - see Important Notes).
 The script never prints key values.
 
+Run the subcommands in the foreground so their output reaches the transcript. `setup` (and the
+log-forwarding quickstart it runs) can take several minutes; if you need to keep its output, write
+it to a new, unique temporary file and give the user its path, never to a fixed name in the user's
+directory, which overwrites a file left by an earlier run:
+
+```bash
+set -o pipefail   # keep setup's exit status through tee (bash)
+out=$(mktemp "${TMPDIR:-/tmp}/dd-azure-setup.XXXXXX") || exit 1
+python3 -I -B <skill>/scripts/azure.py setup ... 2>&1 | tee "$out"
+echo "setup output saved to $out"
+```
+
 | Subcommand | Deterministic step |
 |---|---|
 | `setup --mode {quickstart\|terraform} --tenant-id T [scope options]` | the whole flow in one command. **quickstart** (default): preflight, privilege probe, duplicate reconciliation, then run Datadog's `azure_app_registration_quickstart.pyz` against a per-install Datadog workflow (app + SP + federated credential + role assignments + Graph consent, all under the user's `az` session); when `--enable-log-forwarding` is set, run `azure_log_forwarding_quickstart.pyz` as a second workflow carrying the selected `--lfo-monitored-subscriptions` (independent of the integration's scope) - no local Terraform state, no Terraform CLI needed. An already-registered tenant resumes with the LFO workflow only. **terraform**: same preflight and gates, then `generate` + `terraform init` + `terraform plan -out=tfplan` - stopping at the first decision; state lives in a local `terraform.tfstate` file (no remote backend) |

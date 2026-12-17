@@ -425,7 +425,10 @@ the current values unless the user changed the files.
 The script validates the API key against the chosen site, deploys the control plane (the task
 Function Apps plus the scheduled Container App deployer), grants the required permissions across the
 monitored subscriptions, and triggers an initial discovery run. It runs for several minutes - let it
-complete and surface any (redacted) error it prints rather than retrying blindly. Re-running the script against
+complete and surface any (redacted) error it prints rather than retrying blindly. Run it in the
+foreground; if you need to keep its output, append `| tee "$(mktemp "${TMPDIR:-/tmp}/dd-azure-lfo-install.XXXXXX")"`
+after the redaction step and tell the user the file's path. Never write it to a fixed name in the user's
+directory, which overwrites a file left by an earlier run. Re-running the script against
 the same control plane **updates** the existing install rather than creating a duplicate.
 
 ## Phase 4: Verify

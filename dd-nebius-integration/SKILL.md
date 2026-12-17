@@ -68,14 +68,19 @@ sudo install -m 0755 ./pup /usr/local/bin/pup &&
 pup auth login
 ```
 
-**Datadog org.** Always establish the run's org with a fresh `pup auth login`
-before setup — run it in the background, tell the user to complete the browser
-login (this is where they select the org), and wait for it to finish. Do not
-ask the user which org to target, and do not infer the org from the stored
-session: `pup auth status`'s `org` (`null` for the default session) and the
-login's "Hinting org UUID" line are stored defaults, not the org the fresh
-token will belong to. If the user selected a named Pup organization session,
-run setup with the `DD_ORG` environment variable set to that session's name.
+**Datadog org.** Only run `pup auth login` when pup is not already
+authenticated. When `pup auth status` reports `authenticated: true`, skip the
+login and use the existing session; the run's org is the org that session
+belongs to, confirmed with the user in the step below. When pup is not
+authenticated, or its token is expired or invalid, establish the run's org
+with a fresh `pup auth login` — run it in the background, tell the user to
+complete the browser login (this is where they select the org), and wait for
+it to finish. Do not ask the user which org to target, and do not infer the
+org from the stored session: `pup auth status`'s `org` (`null` for the default
+session) and the login's "Hinting org UUID" line are stored defaults, not the
+org a fresh token will belong to. If the user selected a named Pup
+organization session, run setup with the `DD_ORG` environment variable set to
+that session's name.
 
 **Python and OpenSSL.** The scripts need Python 3.9 or later. `openssl` is used
 only to reconcile an ambiguous authorized-key creation; if it is missing, tell
@@ -148,7 +153,7 @@ Then ask once with the host's native selector:
 ## Workflow
 
 ```
-- [ ] 1. Preflight: pup >= 2, fresh `pup auth login` completed (org selected in the browser), python3 >= 3.9, nebius installed (on PATH or at `~/.nebius/bin/nebius`) with a profile
+- [ ] 1. Preflight: pup >= 2, authenticated pup session (`pup auth login` only when not already authenticated), python3 >= 3.9, nebius installed (on PATH or at `~/.nebius/bin/nebius`) with a profile
 - [ ] 2. Gather log streams (two multi-select questions) and account tags (one question) in one form
 - [ ] 3. One approval question
 - [ ] 4. Run setup.py; handle the result per "Results"

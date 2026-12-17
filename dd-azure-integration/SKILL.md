@@ -69,11 +69,9 @@ sensitive variable `lfo_datadog_api_key` via `TF_VAR_lfo_datadog_api_key` (still
 variable, never a `-var=` command line; it does land in Terraform state - see Important Notes).
 The script never prints key values.
 
-Run the subcommands in the foreground, and do not redirect their output to a file. `setup`, `plan`
-and `apply` save their whole output, including Terraform's and the quickstart's, to a new log file
-on every run (a unique `dd-azure-setup-*.log` in the temp directory, readable only by the user,
-with the Datadog keys redacted) and print `setup log: <path>` at the start and the end. Give the
-user that path if they need the full output.
+Run the subcommands in the foreground: their output is already shown in the terminal. If you need
+to keep `setup`'s output, write it to a new temporary file (`mktemp`) and tell the user the path,
+never to a fixed name in the user's directory, which would overwrite a file from an earlier run.
 
 | Subcommand | Deterministic step |
 |---|---|

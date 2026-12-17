@@ -400,9 +400,6 @@ python3 -c 'import hashlib, sys; sys.exit(hashlib.sha256(open(sys.argv[1], "rb")
 
 [ -n "${BASH_VERSION:-}" ] || { echo "run this block with bash"; exit 1; }
 set -o pipefail
-# A new log file per run, so a rerun never overwrites an earlier one (ECI-2815).
-install_log=$(mktemp "${TMPDIR:-/tmp}/dd-azure-lfo-install-XXXXXX") || exit 1
-echo "install log: $install_log"
 python3 "$installer_dir/azure_logging_install.pyz" \
   --control-plane-region "<CONTROL_PLANE_REGION>" \
   --control-plane-subscription "<CONTROL_PLANE_SUBSCRIPTION_ID>" \
@@ -419,9 +416,7 @@ pairs = re.compile(r"((?:AccountKey|SharedAccessSignature|sig)=)[^;&\s\x27\"]+",
 for line in sys.stdin:
     line = pairs.sub(r"\1***REDACTED***", flags.sub(r"\1***REDACTED***", line.replace(key, "***REDACTED***")))
     sys.stdout.write(line); sys.stdout.flush()' \
-  | tee "$install_log" \
-  || { echo "installer FAILED - surface the (redacted) error above; do not verify or report success (log: $install_log)"; exit 1; }
-echo "install log saved to $install_log"
+  || { echo "installer FAILED - surface the (redacted) error above; do not verify or report success"; exit 1; }
 ```
 
 The tag filters and PII rules always come from the two files written in Phase 2, so an update keeps
@@ -430,10 +425,9 @@ the current values unless the user changed the files.
 The script validates the API key against the chosen site, deploys the control plane (the task
 Function Apps plus the scheduled Container App deployer), grants the required permissions across the
 monitored subscriptions, and triggers an initial discovery run. It runs for several minutes - let it
-complete and surface any (redacted) error it prints rather than retrying blindly. Run it in the
-foreground and do not redirect its output: the block already saves the redacted output to a new log
-file on every run (a unique `dd-azure-lfo-install-*` file in the temp directory, readable only by the user) and prints its path,
-so a rerun never overwrites an earlier log. Re-running the script against
+complete and surface any (redacted) error it prints rather than retrying blindly. If you need to keep its
+output, write it to a new temporary file (`mktemp`) and tell the user the path, never to a fixed name
+in the user's directory, which would overwrite a file from an earlier run. Re-running the script against
 the same control plane **updates** the existing install rather than creating a duplicate.
 
 ## Phase 4: Verify

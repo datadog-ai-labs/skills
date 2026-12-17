@@ -263,10 +263,16 @@ The script prints one JSON object. Report every returned warning to the user.
   were made. Show them, ask the tags question again, and rerun.
 - `datadog_tenant_already_registered` or `datadog_account_mismatch` → no Nebius
   writes were made. Show the `name` and `enabled_services` of
-  `error.details.existing_account`. The script never updates or replaces a
-  Datadog Nebius account, so ask the user how to proceed (for example, by
-  reviewing that account in Datadog's Nebius Cloud integration tile), and do
-  not rerun the script unchanged.
+  `error.details.existing_account`, including how many of the requested
+  streams it already collects. The script never updates or replaces a Datadog
+  Nebius account, so ask the user how to proceed — for example, "Keep the
+  existing account (leave it as it is)" or "Review it in Datadog's Nebius
+  Cloud integration tile" — and do not rerun the script unchanged. When the
+  user keeps the existing account, the run is a success, not a failure:
+  report a success outcome whose message says the tenant is already connected,
+  names the kept account, and notes it collects `<N>` of the `<M>` requested
+  log streams, with the rest addable later in Datadog's Nebius Cloud
+  integration tile. The mismatch details ride the message, never the outcome.
 - `duplicate_datadog_accounts` → several Datadog Nebius accounts use this
   tenant; show `error.details.account_ids` and ask the user to resolve them in
   Datadog's Nebius Cloud integration tile before rerunning.

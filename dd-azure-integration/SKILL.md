@@ -69,17 +69,11 @@ sensitive variable `lfo_datadog_api_key` via `TF_VAR_lfo_datadog_api_key` (still
 variable, never a `-var=` command line; it does land in Terraform state - see Important Notes).
 The script never prints key values.
 
-Run the subcommands in the foreground so their output reaches the transcript. `setup` (and the
-log-forwarding quickstart it runs) can take several minutes; if you need to keep its output, write
-it to a new, unique temporary file and give the user its path, never to a fixed name in the user's
-directory, which overwrites a file left by an earlier run:
-
-```bash
-set -o pipefail   # keep setup's exit status through tee (bash)
-out=$(mktemp "${TMPDIR:-/tmp}/dd-azure-setup.XXXXXX") || exit 1
-python3 -I -B <skill>/scripts/azure.py setup ... 2>&1 | tee "$out"
-echo "setup output saved to $out"
-```
+Run the subcommands in the foreground, and do not redirect their output to a file. `setup`, `plan`
+and `apply` save their whole output, including Terraform's and the quickstart's, to a new log file
+on every run (a unique `dd-azure-setup-*.log` in the temp directory, readable only by the user,
+with the Datadog keys redacted) and print `setup log: <path>` at the start and the end. Give the
+user that path if they need the full output.
 
 | Subcommand | Deterministic step |
 |---|---|

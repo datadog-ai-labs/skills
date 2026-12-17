@@ -11,6 +11,7 @@ arguments, and leave this process only as HTTP headers or Terraform-provider env
 """
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -164,6 +165,76 @@ TEMPLATE_GRAPH_APP_ROLES = GRAPH_PERMISSIONS
 def die(message, code=1):
     print(message, file=sys.stderr)
     raise SystemExit(code)
+
+
+# The long-running subcommands save their whole output to a new log file on every run, so nobody
+# has to redirect it - an agent once saved it to a fixed name in the user's directory and
+# overwrote an earlier run's file (ECI-2815).
+SETUP_LOG_COMMANDS = ("setup", "plan", "apply")
+_setup_log = None
+_log_secrets = set()
+
+
+def register_log_secret(value):
+    """Never write this value into the setup log (the terminal never sees keys either)."""
+    if value:
+        _log_secrets.add(value)
+
+
+class _Tee:
+    """Write to the original stream and to the setup log, with registered secrets redacted."""
+
+    def __init__(self, stream, log):
+        self._stream = stream
+        self._log = log
+
+    def write(self, text):
+        self._stream.write(text)
+        for secret in _log_secrets:
+            text = text.replace(secret, "***REDACTED***")
+        self._log.write(text)
+        return len(text)
+
+    def flush(self):
+        self._stream.flush()
+        self._log.flush()
+
+    def __getattr__(self, name):
+        return getattr(self._stream, name)
+
+
+@contextlib.contextmanager
+def setup_log():
+    """Copy stdout and stderr into a new, unique log file (mode 0600, in the temp directory)."""
+    global _setup_log
+    fd, path = tempfile.mkstemp(prefix="dd-azure-setup-", suffix=".log")
+    log = os.fdopen(fd, "w", buffering=1, encoding="utf-8", errors="replace")
+    stdout, stderr = sys.stdout, sys.stderr
+    sys.stdout, sys.stderr = _Tee(stdout, log), _Tee(stderr, log)
+    _setup_log = log
+    print("setup log: %s" % path)
+    try:
+        yield path
+    finally:
+        print("setup log saved to %s" % path)
+        sys.stdout, sys.stderr = stdout, stderr
+        _setup_log = None
+        log.close()
+
+
+def run_streamed(command, **kwargs):
+    """subprocess.run for a command whose output the user watches live. While a setup log is
+    open, the child's stdout and stderr are read line by line so they are copied into it too."""
+    if _setup_log is None:
+        return subprocess.run(command, **kwargs)
+    proc = subprocess.Popen(
+        command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        bufsize=1, universal_newlines=True, errors="replace", **kwargs,
+    )
+    for line in proc.stdout:
+        sys.stdout.write(line)
+        sys.stdout.flush()
+    return subprocess.CompletedProcess(command, proc.wait())
 
 
 # ---------------------------------------------------------------- credentials and HTTP
@@ -1294,6 +1365,8 @@ def cmd_generate(args):
 def terraform_environment(site):
     creds = load_credentials(site)  # explicit site overrules any wrong non-empty DD_SITE in .env
     require_keys(creds)
+    register_log_secret(creds.get("DD_API_KEY"))
+    register_log_secret(creds.get("DD_APP_KEY"))
     env = dict(os.environ)
     for key in ENV_KEYS:
         env[key] = creds[key]
@@ -1313,7 +1386,7 @@ def cmd_plan(args):
     creds, env = terraform_environment(args.site)
     print("terraform plan -out=tfplan (DD_SITE=%s, keys from the loader, umask 077)" % creds["DD_SITE"])
     os.umask(0o077)
-    result = subprocess.run(["terraform", "plan", "-out=tfplan"], env=env)
+    result = run_streamed(["terraform", "plan", "-out=tfplan"], env=env)
     if result.returncode != 0:
         die("terraform plan FAILED - do not proceed to apply")
     print("plan saved to ./tfplan - show it to the user and wait for explicit confirmation before apply")
@@ -1330,7 +1403,7 @@ def cmd_apply(args):
             die("MISSING terraform - https://developer.hashicorp.com/terraform/install")
         creds, env = terraform_environment(args.site)
         print("terraform apply tfplan (DD_SITE=%s, keys from the loader)" % creds["DD_SITE"])
-        result = subprocess.run(["terraform", "apply", "tfplan"], env=env)
+        result = run_streamed(["terraform", "apply", "tfplan"], env=env)
     finally:
         Path("tfplan").unlink(missing_ok=True)  # the plan file goes away on every exit path
     if result.returncode != 0:
@@ -1872,6 +1945,8 @@ def run_quickstart_pyz(url_template, site, creds, workflow_id, capture=False):
         print("downloading %s" % url)
         digest = download_pyz(url, pyz, expected_sha256)
         print("sha256=%s" % digest)
+        register_log_secret(creds["DD_API_KEY"])
+        register_log_secret(creds["DD_APP_KEY"])
         env = dict(os.environ)
         env.update({
             "DD_API_KEY": creds["DD_API_KEY"],
@@ -1881,7 +1956,7 @@ def run_quickstart_pyz(url_template, site, creds, workflow_id, capture=False):
         })
         command = [sys.executable, "-I", str(pyz)]
         if not capture:
-            proc = subprocess.run(command, env=env)
+            proc = run_streamed(command, env=env)
             return proc.returncode
         proc = subprocess.Popen(
             command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -2293,7 +2368,7 @@ def cmd_setup(args):
     print("== init ==")
     if not shutil.which("terraform"):
         die("MISSING terraform - https://developer.hashicorp.com/terraform/install")
-    init = subprocess.run(["terraform", "init", "-input=false"])
+    init = run_streamed(["terraform", "init", "-input=false"])
     if init.returncode != 0:
         print("terraform init failed - if the error is AuthorizationPermissionMismatch on the state")
         print("blob, the Storage Blob Data Owner assignment is still propagating: wait a minute and re-run")
@@ -3370,6 +3445,9 @@ def build_parser():
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
+    if args.command in SETUP_LOG_COMMANDS:
+        with setup_log():
+            return args.func(args)
     return args.func(args)
 
 

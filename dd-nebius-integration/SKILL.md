@@ -16,7 +16,9 @@ metadata:
 Use `scripts/setup.py` relative to this file. It owns discovery, deterministic
 selection, access checks, credential handling, duplicate prevention,
 one-shot registration, verification, and cleanup. Do not reproduce its Nebius
-or Datadog reads or writes.
+or Datadog reads or writes, with one exception: the log-stream update in
+[Adding missing streams to an existing account](#adding-missing-streams-to-an-existing-account),
+which the script deliberately does not perform.
 
 ## Phase 0: Preflight
 
@@ -265,14 +267,19 @@ The script prints one JSON object. Report every returned warning to the user.
   writes were made. Show the `name` and `enabled_services` of
   `error.details.existing_account`, including how many of the requested
   streams it already collects. The script never updates or replaces a Datadog
-  Nebius account, so ask the user how to proceed — for example, "Keep the
-  existing account (leave it as it is)" or "Review it in Datadog's Nebius
-  Cloud integration tile" — and do not rerun the script unchanged. When the
-  user keeps the existing account, the run is a success, not a failure:
-  report a success outcome whose message says the tenant is already connected,
-  names the kept account, and notes it collects `<N>` of the `<M>` requested
-  log streams, with the rest addable later in Datadog's Nebius Cloud
-  integration tile. The mismatch details ride the message, never the outcome.
+  Nebius account, so ask the user how to proceed — offer "Add the missing
+  streams (recommended)" when the account's `enabled_services` differ from
+  the requested streams, alongside "Keep the existing account (leave it as it
+  is)" and "Review it in Datadog's Nebius Cloud integration tile" — and do
+  not rerun the script unchanged. On "Add the missing streams", perform the
+  update yourself as described in
+  [Adding missing streams to an existing account](#adding-missing-streams-to-an-existing-account)
+  and report the outcome it prescribes. When the user keeps the existing
+  account, the run is a success, not a failure: report a success outcome
+  whose message says the tenant is already connected, names the kept account,
+  and notes it collects `<N>` of the `<M>` requested log streams, with the
+  rest addable later in Datadog's Nebius Cloud integration tile. The mismatch
+  details ride the message, never the outcome.
 - `duplicate_datadog_accounts` → several Datadog Nebius accounts use this
   tenant; show `error.details.account_ids` and ask the user to resolve them in
   Datadog's Nebius Cloud integration tile before rerunning.
@@ -294,6 +301,51 @@ The script prints one JSON object. Report every returned warning to the user.
   `message`, and rerun once the user has fixed the cause.
 - Any other error → report `reason` and `message`, and follow
   [Security and recovery](#security-and-recovery) before any rerun.
+
+### Adding missing streams to an existing account
+
+Use this when the user chose "Add the missing streams" for an existing
+account. Send one update through `pup api` to the Datadog Nebius accounts API,
+using the account's `id` from `error.details.existing_account`, with
+`enabled_services` set to the union of the account's current
+`enabled_services` and the requested streams:
+
+```bash
+pup api --no-envelope --output json --method PATCH --input - \
+  /api/v2/integration-interfaces/nebius-cloud/accounts/<ACCOUNT_ID> <<'JSON'
+{
+  "data": {
+    "type": "integration-account",
+    "id": "<ACCOUNT_ID>",
+    "attributes": {
+      "dataflows": {
+        "nebius-cloud-logs": {
+          "settings": {
+            "enabled_services": ["<EVERY CURRENTLY ENABLED STREAM AND EVERY REQUESTED STREAM>"]
+          }
+        }
+      }
+    }
+  }
+}
+JSON
+```
+
+The union matters: the update replaces the list, so a currently enabled
+stream omitted from it would be disabled. The update must change nothing
+else — do not include the account's `name`, `authentication`, `settings`, or
+any dataflow other than `nebius-cloud-logs`, and never send credentials,
+keys, tags, resource collection, or service quota collection. The API
+changes only the fields provided, so the payload above leaves the service
+account, its key, and every other setting untouched.
+
+Then read the account back with `pup api --no-envelope --output json
+/api/v2/integration-interfaces/nebius-cloud/accounts/<ACCOUNT_ID>` and
+confirm `data.attributes.dataflows.nebius-cloud-logs.settings.enabled_services`
+now includes every requested stream. On success, report a success outcome
+naming the account and the streams it added; if the update or the read-back
+fails, report the failure with the API's error and do not retry
+automatically.
 
 ## Security and recovery
 

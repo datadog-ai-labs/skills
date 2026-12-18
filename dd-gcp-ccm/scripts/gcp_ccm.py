@@ -948,14 +948,17 @@ def provision_and_register(google: Google, dd: Datadog, export: str, dataset: st
 
 def cmd_setup(args: argparse.Namespace) -> int:
     """The whole scripted flow in one command. The agent is the brain: it asks the user for their
-    choices first (which project, whose service account, an existing export or a new dataset) and
-    compiles them into this command's flags. Everything else is decided here, deterministically -
-    account lookups, the existing-config check, the billing account, the dataset, the bucket name,
-    the grants, the registration. The command stops with a `next` only where a human must answer
-    or click; the agent asks one question and runs it again with the flag that carries the
-    answer. Idempotent at every step."""
-    project = require(args.project, PROJECT_RE, "GCP project ID")
-    export = require(args.export_project or project, PROJECT_RE, "GCP export project ID")
+    choices first (whose service account, an existing export or a new dataset) and compiles them
+    into this command's flags. The project to track is not typed in: omitted, it stops with
+    `choose_project`, offering the projects the integration's service account can see. Everything
+    else is decided here, deterministically - account lookups, the existing-config check, the
+    billing account, the dataset, the bucket name, the grants, the registration. The command stops
+    with a `next` only where a human must answer or click; the agent asks one question and runs it
+    again with the flag that carries the answer. Idempotent at every step."""
+    if args.project:
+        require(args.project, PROJECT_RE, "GCP project ID")
+    if args.export_project:
+        require(args.export_project, PROJECT_RE, "GCP export project ID")
     dataset = require(args.dataset or DEFAULT_DATASET, DATASET_RE, "BigQuery dataset name")
     if args.client_email:
         require(args.client_email, EMAIL_RE, "Datadog service account email")
@@ -966,7 +969,7 @@ def cmd_setup(args: argparse.Namespace) -> int:
     if args.existing_export and not args.dataset:
         raise CcmError("an existing export needs its dataset: pass --dataset <name> with --existing-export")
     dd = Datadog(args)
-    result: dict[str, Any] = {"project": project, "export_project": export, "dataset": dataset}
+    result: dict[str, Any] = {"dataset": dataset}
 
     accounts = fetch_accounts(dd)
     if not accounts:
@@ -986,6 +989,17 @@ def cmd_setup(args: argparse.Namespace) -> int:
         emit(result)
         return 0
     result["account"] = {"id": account["id"], "client_email": account["client_email"]}
+    if not args.project:
+        result.update(next="choose_project",
+                      projects=list(dict.fromkeys(account["accessible_projects"] or [])),
+                      detail="pick the project to track costs for from the integration's "
+                             "accessible_projects; free text when the list is empty or the "
+                             "project is not listed")
+        emit(result)
+        return 0
+    project = args.project
+    export = args.export_project or project
+    result.update(project=project, export_project=export)
     accessible = account["accessible_projects"] or []
     if accessible and project not in accessible and export not in accessible:
         result["project_not_listed"] = (f"the service account's accessible_projects does not list "
@@ -1602,7 +1616,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--bucket-name", help="a name the user chose: checked that it does not exist yet")
 
     p = sub.add_parser("setup", parents=[common])
-    p.add_argument("--project", required=True, help="the GCP project whose costs to track")
+    p.add_argument("--project", help="the GCP project whose costs to track (omit to stop with the "
+                   "integration's accessible_projects to choose from)")
     p.add_argument("--export-project", help="where the billing export dataset and bucket live "
                    "(default: the tracked project)")
     p.add_argument("--client-email", help="which Datadog service account, when several are integrated")

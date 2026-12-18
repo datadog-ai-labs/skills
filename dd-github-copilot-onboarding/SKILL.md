@@ -57,7 +57,7 @@ Copy this checklist and tick it off:
 - [ ] 2. `orgs` → confirm `<LOGIN>`
 - [ ] 3. Ask about GitHub Enterprise
 - [ ] 4. `check-org <github-org>` for each owned GitHub org
-- [ ] 5. `authorize --account-name "<LOGIN>" --open`
+- [ ] 5. Approval to open the Authorize screen → `authorize --account-name "<LOGIN>" --open`
 - [ ] 6. `wait --account-name "<LOGIN>"` in the background
 - [ ] 7. Hand off, then `verify` in the background
 
@@ -286,6 +286,20 @@ anyway. (`--json` gives `org`, `status` and `verdict`.)
 ## Phase 2: Perform the OAuth flow and validate
 
 ### Mint and open the GitHub authorize URL
+
+**Ask for approval** once, before anything opens, with `AskUserQuestion`:
+
+- **Title:** `Approve opening GitHub's Authorize screen in your browser`
+- **Question:**
+
+  > May I open GitHub's Authorize screen for the Datadog Copilot app in your browser? It will:
+  >
+  > - Ask you, signed in to GitHub as **<LOGIN>**, to let Datadog read Copilot usage metrics for the orgs you own.
+  > - Then I wait in the background for the account to appear and check that metrics arrive; I never authorize for you or see any GitHub credential.
+- **Approve option:** `Approve and open the Authorize screen`
+- **Cancel option:** `Don't open it; give me the link` → run it without `--open` (Phase 0's **Browser**) and give the user the URL.
+
+Re-running `authorize --open` for a fresh URL later in this flow is covered by this approval.
 
 ```bash
 python3 -I -B <skill>/scripts/github_copilot_setup.py authorize --account-name "<LOGIN>" --open

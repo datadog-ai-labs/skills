@@ -77,20 +77,19 @@ secret is displayed only once by CoreWeave.
 
 2. **Explain the prerequisites** in [Phase 0: Preflight](#phase-0-preflight).
 
-3. **Ask for approval** once with the interactive question tool:
+3. **Ask for approval** once with `AskUserQuestion`:
    - **Title:** `Approve CoreWeave integration setup`
-   - **Question:** ask this, with each step on its own line:
+   - **Question:**
 
      > May I run the interactive setup? It will:
      >
-     > - Open the CoreWeave token page.
-     > - Ask you to paste the token into a hidden terminal prompt.
-     > - Register the named Datadog integration account, collecting <metrics and logs|metrics|logs>.
-     > - Verify the account.
+     > - Open the CoreWeave console's Tokens page in your browser, where you create a Token Secret.
+     > - Ask you to paste the token into a hidden prompt in a new terminal.
+     > - Register the Datadog integration account **<name>**, collecting metrics<, and logs>.
      >
      > The token is never visible to the agent, and will not be printed, passed as a command argument, stored in a file, or returned in output.
-   - **Approve option:** `Approve and open the secure token prompt`
-   - **Cancel option:** `Cancel without making changes`
+   - **Approve option:** `Approve and open the CoreWeave Tokens page`
+   - **Cancel option:** `Cancel without making changes` → stop; nothing was opened or changed.
 
    Never ask the user to paste a CoreWeave token into chat, and never pass it
    through a command argument, environment variable, shell pipe, redirected

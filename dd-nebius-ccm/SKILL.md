@@ -71,7 +71,7 @@ Ask every question with `AskUserQuestion`, never as a line of chat. Keep this ch
 
 ```markdown
 - [ ] 1. Find the Datadog Nebius account
-- [ ] 2. Open the Periodic export page in the Nebius console
+- [ ] 2. Ask to open, then open the Periodic export page in the Nebius console
 - [ ] 3. Ask whether a periodic export exists (if it does, get its bucket, export ID and prefix)
 - [ ] 4. Get the user's approval
 - [ ] 5. No export yet: create the bucket, and have the user create the export
@@ -96,7 +96,19 @@ Ask every question with `AskUserQuestion`, never as a line of chat. Keep this ch
    - `nebius_profile.error` → act on its reason as in [Results and recovery](#results-and-recovery).
 
 2. **Open the Periodic export tab**, on every run, using the chosen account's `tenant_id`. It needs no
-   credential and changes nothing:
+   credential and changes nothing. Ask first with `AskUserQuestion`:
+   - **Title:** `Approve opening the Nebius Periodic export page in your browser`
+   - **Question:**
+
+     > May I open the **Periodic export** tab of your Nebius console billing in your browser? It will:
+     >
+     > - Show whether your contract already has a periodic cost export (you may need to sign in).
+     > - Change nothing; I only ask you what the tab shows.
+   - **Approve option:** `Approve and open the Periodic export page`
+   - **Cancel option:** `Don't open it; give me the link` → give the user
+     `https://console.nebius.com/<TENANT_ID>/billing/export/periodic` to open themselves, and go on to step 3.
+
+   On approval, run:
 
    ```bash
    python3 -I -B <SKILL_DIR>/scripts/setup.py --open-billing-page --tenant-id "<TENANT_ID>"
@@ -158,7 +170,8 @@ Ask every question with `AskUserQuestion`, never as a line of chat. Keep this ch
    Then ask for the export ID with a free-text question. Do not continue to step 6 until the user gives an ID
    from the Periodic export tab: without the real ID, Datadog reads the wrong folder and finds no costs. If the
    user cannot create the export (no **Create export** button), stop: someone with billing access to the contract has to create it with the same steps, and
-   the user reruns the skill afterwards. Run `setup.py --open-billing-page --tenant-id "<TENANT_ID>"` again if the page was closed.
+   the user reruns the skill afterwards. If the page was closed, run
+   `setup.py --open-billing-page --tenant-id "<TENANT_ID>"` again (step 2's approval covers it) or give the link again.
 
 6. **Turn on cost collection**, once you have the export ID:
 

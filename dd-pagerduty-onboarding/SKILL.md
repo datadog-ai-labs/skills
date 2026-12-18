@@ -40,8 +40,8 @@ Checklist:
 
 - [ ] 0. `pup`, `python3` present; site confirmed; `pup auth status` authenticated on the right org
 - [ ] 1. `services` → none connected, or the user chose "continue"
-- [ ] 2. `authorize [--continue] --open` → install screen opens; the same run reports the new service
-- [ ] 3. Only if no browser opened (headless or exit 3): URL given to the user, then `wait` → new service reported
+- [ ] 2. Approval to open the install screen → `authorize [--continue] --open` → the same run reports the new service
+- [ ] 3. Only if no browser opened (headless, "give me the link", or exit 3): URL given to the user, then `wait` → new service reported
 - [ ] 4. Test page: asked; sent or skipped → result reported
 - [ ] 5. Final message sent
 
@@ -155,6 +155,20 @@ them.
 ## Phase 2: Run the install flow, add services, and validate
 
 ### Mint and open the PagerDuty install URL
+
+**Ask for approval** once, before anything opens, with `AskUserQuestion`:
+
+- **Title:** `Approve opening PagerDuty's install screen in your browser`
+- **Question:**
+
+  > May I open PagerDuty's install screen for the Datadog app in your browser? It will:
+  >
+  > - Let you log in to PagerDuty and pick the service(s) to connect to the Datadog org **<org name>**.
+  > - Then I wait for the install to land and report the new service(s); I never install for you or see any PagerDuty credential.
+- **Approve option:** `Approve and open the install screen`
+- **Cancel option:** `Don't open it; give me the link` → take the headless path below (no `--open`), then `wait`.
+
+Re-running this step for a fresh URL (expired `state`, timed-out wait) is covered by this approval.
 
 ```bash
 DD_SITE=<site> python3 -I -B <skill>/scripts/pagerduty_setup.py authorize --continue --open

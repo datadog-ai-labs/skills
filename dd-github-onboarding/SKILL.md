@@ -41,7 +41,7 @@ GitHub billing and costs in Cloud Cost Management (use
 `dd-github-costs-onboarding`). Monitors and notifications are out of scope.
 
 - [ ] 0. `preflight` → one question to ask (or a blocker to relay)
-- [ ] 1. `connect --open` (add `--continue` only after the user chose continue) → exit 0
+- [ ] 1. Approval to open the install screen → `connect --open` (add `--continue` only after the user chose continue) → exit 0
 - [ ] 2. Offer the Software Catalog demo (optional, only after a yes)
 - [ ] 3. Final message
 
@@ -123,6 +123,20 @@ user completes.
 ## Phase 1: Connect — one command
 
 After the user answered preflight's question with a yes (or a continue):
+
+**Ask for approval** once, before anything opens, with `AskUserQuestion`:
+
+- **Title:** `Approve opening GitHub's install screen in your browser`
+- **Question:**
+
+  > May I open GitHub's install screen for the Datadog GitHub App in your browser? It will:
+  >
+  > - Let you pick the GitHub org or account, and the repositories, to connect to the Datadog org **<org name>**.
+  > - Then I wait in the background for the install to land and check what it unlocked; I never install for you or see any GitHub credential.
+- **Approve option:** `Approve and open the install screen`
+- **Cancel option:** `Don't open it; give me the link` → run `connect` without `--open` and give the user the `url` from its `authorize` progress object.
+
+Re-running `connect --open` later in this flow is covered by this approval.
 
 ```bash
 python3 -I -B <skill>/scripts/github_setup.py connect --open

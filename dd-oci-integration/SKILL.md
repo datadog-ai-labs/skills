@@ -12,7 +12,7 @@ metadata:
 
 # Datadog OCI Integration
 
-**Estimated time:** < 20 minutes
+**Estimated time:** <20 minutes
 
 You are helping a user set up the Datadog OCI integration. The default path is the **QuickStart**: the
 same pinned `datadog-integration` stack the Datadog UI's tile deploys ("Add New Tenancy" → "Create OCI

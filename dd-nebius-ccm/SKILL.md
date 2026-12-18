@@ -11,7 +11,7 @@ metadata:
 
 # Datadog Cloud Cost Management for Nebius
 
-**Estimated time:** < 10 minutes
+**Estimated time:** <10 minutes
 
 Use `scripts/setup.py` relative to this file. It owns every Datadog call (through Pup) and every Nebius call
 (through the `nebius` CLI): finding the Datadog Nebius account, creating the export bucket, opening the Nebius

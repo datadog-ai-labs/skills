@@ -12,7 +12,7 @@ metadata:
 
 # Datadog Azure Integration
 
-**Estimated time:** < 20 minutes
+**Estimated time:** <20 minutes
 
 You are helping a user set up the Datadog Azure integration using Terraform: an Entra ID app
 registration with a service principal, Monitoring Reader on the chosen subscriptions and/or

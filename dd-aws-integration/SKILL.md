@@ -12,7 +12,7 @@ metadata:
 
 # Datadog AWS Integration
 
-**Estimated time:** < 20 minutes
+**Estimated time:** <20 minutes
 
 You are helping a user set up the Datadog AWS integration. The default path is the **CloudFormation
 quickstart** - the same pinned `main_workflow.yaml` stack the Datadog UI's recommended flow links to,

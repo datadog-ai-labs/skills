@@ -17,6 +17,8 @@ Open this in step 5 for a Go service outside AWS Lambda. The tracer is `dd-trace
 
 APM is on only when the app starts the tracer (`tracer.Start`, or `NewTracerProvider` from `ddtrace/opentelemetry`), builds with Orchestrion, wraps a Lambda handler with `datadog-lambda-go`, or runs an image built outside this repository with Datadog tracer settings. Single Step Instrumentation cannot instrument Go, and `DD_` settings on an image built here do not put a tracer in the binary.
 
+When the tracer exports traces over OTLP, AAP data doesn't reach Datadog yet (OTEL-3411). It does with `OTEL_TRACES_EXPORTER=otlp` and no `DD_TRACE_AGENT_PROTOCOL_VERSION`, or, from dd-trace-go v2.12.0, with `DD_TRACE_OTEL_SEMANTICS_ENABLED=true`, which forces OTLP export even over an explicit `DD_TRACE_AGENT_PROTOCOL_VERSION` (`internal/config/config.go`; v2.11.x doesn't force it). With `DD_TRACE_OTEL_SEMANTICS_ENABLED=true`, the tracer is a DDOT SDK. SKILL.md step 2 stops before editing and reports AAP as blocked in both cases. Remove this stop when OTEL-3411 is fixed.
+
 - Bazel with `rules_go`: manual instrumentation, below.
 - APM already on: keep its instrumentation, below.
 - Otherwise: Orchestrion.

@@ -9,9 +9,13 @@ Five subcommands, one script:
                     the command refuses and lists them unless `--continue` is
                     passed, so the user decides whether to set up new
                     services — then mint the PagerDuty install URL and open it.
-- `wait`           poll the services list until the install lands (a new
-                    service appears), so nobody has to report back that they
-                    clicked install; times out with exit 2.
+                    With `--open`, the same run then polls until the install
+                    lands (a new service appears), so nobody has to report back
+                    that they clicked install; times out with exit 2.
+                    `--no-wait` stops after opening the page.
+- `wait`           poll the services list until the install lands: for a URL
+                    the user opened themselves (headless, or exit 3), or to
+                    re-check after a timeout; times out with exit 2.
 - `delete-service` remove a connected service by name, confirmed by a re-list.
 - `test-page`      page a connected service end to end: create a throwaway monitor
                     that notifies it, wait for the alert (the page) and the
@@ -29,9 +33,9 @@ from `pup auth token` that lives in process memory only — never in argv, on
 disk, or in output.
 
 Exit codes: 0 success; 1 error (bad input, pup/auth failure, API error);
-2 an expected "not yet" outcome — `services` found nothing connected, `wait`
-timed out, or `test-page` did not complete every step; 3 `authorize --open`
-could not open a browser.
+2 an expected "not yet" outcome — `services` found nothing connected,
+`authorize --open` or `wait` timed out, or `test-page` did not complete every
+step; 3 `authorize --open` could not open a browser.
 """
 
 import argparse
@@ -350,16 +354,16 @@ def _wait_timeout_error(timeout, site):
         f"timed out after {timeout:g}s waiting for a new PagerDuty service on {site} — the install "
         "has not landed. Run `services` first: a service that was already connected, or that landed "
         "before the poll started, is not reported as new. Otherwise check that the browser finished "
-        "PagerDuty's install screen with a Datadog app session for this site, re-run "
-        "`authorize --open` for a fresh URL, then re-run `wait`"
+        "PagerDuty's install screen with a Datadog app session for this site, then re-run "
+        "`authorize --open` for a fresh URL (it waits again)"
     )
 
 
-def wait_for_service(fetch, interval=5.0, timeout=300.0, site=None):
+def wait_for_service(fetch, interval=5.0, timeout=300.0, site=None, baseline=None):
     """Poll `fetch` (returning service names) until a new one appears.
 
-    The service set is snapshotted on the first call and the loop returns as
-    soon as it grows. Raises WaitTimeout on timeout. Prints nothing: the
+    The service set is snapshotted on the first call, unless the caller passes
+    the `baseline` it read earlier, and the loop returns as soon as it grows. Raises WaitTimeout on timeout. Prints nothing: the
     caller reports once. `fetch` and the clock are injectable so tests can
     drive faked sequences."""
     if interval <= 0:
@@ -368,7 +372,7 @@ def wait_for_service(fetch, interval=5.0, timeout=300.0, site=None):
         raise PagerDutyError(f"--timeout must be greater than zero (got {timeout:g})")
     clock, sleep = time.monotonic, time.sleep
     deadline = clock() + timeout
-    baseline = list(fetch())
+    baseline = list(fetch()) if baseline is None else list(baseline)
     while True:
         remaining = deadline - clock()
         if remaining <= 0:
@@ -602,24 +606,43 @@ def cmd_authorize(args):
         if not opened:
             print(f"error: could not open a browser — open the URL manually: {url}", file=sys.stderr)
             return EXIT_NO_BROWSER
+    result = {
+        "site": site,
+        "url": url,
+        "existing_services": existing,
+        "opened_browser": opened,
+    }
+    # Without a browser we opened, return the URL right away: the caller has to hand it to the
+    # user, and a blocked command would hide it until the poll gave up. They then run `wait`.
+    if not opened or args.no_wait:
+        print(json.dumps(result, indent=2) if args.json else url)
+        return 0
+
+    # Same run: poll from the services listed before the browser opened, so an install that
+    # lands while the page is still loading is reported as new too.
+    print(f"opened PagerDuty's install screen; waiting up to {args.timeout:g}s for the install",
+          file=sys.stderr, flush=True)
+    landed = wait_for_service(
+        lambda: fetch_services(args.pup, site, args.org),
+        interval=args.interval,
+        timeout=args.timeout,
+        site=site,
+        baseline=existing,
+    )
     if args.json:
-        print(json.dumps({
-            "site": site,
-            "url": url,
-            "existing_services": existing,
-            "opened_browser": opened,
-        }, indent=2))
+        result["new_services"] = landed
+        print(json.dumps(result, indent=2))
     else:
-        print(url)
+        print(f"pagerduty connected: {', '.join(landed)}")
     return 0
 
 
 def cmd_wait(args):
     """Block until the install shows up as a new service, then report it once.
 
-    Meant to be started as a background process right after the install URL is
-    opened, so the flow proceeds on the connect itself instead of on the user
-    saying they clicked install."""
+    `authorize --open` already waits in the same run. This is for a URL the user
+    opened themselves (headless, or `authorize` exit 3), and for re-checking
+    after a timeout."""
     site = resolve_site(args)
     landed = wait_for_service(
         lambda: fetch_services(args.pup, site, args.org),
@@ -714,11 +737,22 @@ def main(argv=None):
         help="proceed even when services are already connected (the user confirmed they "
              "want to set up new ones)",
     )
+    authz.add_argument(
+        "--no-wait", dest="no_wait", action="store_true",
+        help="with --open, stop after opening the install screen instead of waiting for the install",
+    )
+    authz.add_argument(
+        "--interval", type=float, default=5.0, help="with --open, seconds between polls (default: 5)"
+    )
+    authz.add_argument(
+        "--timeout", type=float, default=300.0,
+        help="with --open, give up waiting for the install after this many seconds (default: 300)",
+    )
     common(authz)
 
     wait = sub.add_parser(
         "wait",
-        help="poll until the PagerDuty install lands (start it in the background)",
+        help="poll until the PagerDuty install lands (for a URL the user opened, or to re-check)",
     )
     wait.add_argument(
         "--interval", type=float, default=5.0, help="seconds between polls (default: 5)"

@@ -25,6 +25,7 @@ The main skills are listed here. The [Install](#install) section lists every ski
 | **dd-instrument-ai-guard** | Set up Datadog AI Guard in Python, Node.js, or Ruby LLM applications by fetching live project-specific instructions from the Datadog MCP `ai_guard_onboarding` tool over HTTP |
 | **dd-instrument-error-tracking** | Turn on Datadog Error Tracking for browser apps running the RUM Browser SDK — event processing switch, framework error hooks (React, Next.js, Vue, Angular, SvelteKit) |
 | **dd-instrument-llmo** | Instrument Python & Node.js/Next.js AI backends with Datadog LLM Observability — SDK init, agent/workflow spans, RUM↔LLMO session linking |
+| **dd-instrument-otel** | Instrument Node.js, Python, Java and Go services with OpenTelemetry SDKs that send traces, metrics and logs straight to Datadog's OTLP intake, with no Collector |
 | **dd-instrument-product-analytics** | Turn on Datadog Product Analytics for browser apps running the RUM Browser SDK — application switch, `setUser` identity, click collection |
 | **dd-instrument-rum** | Instrument web and React Native apps with Datadog RUM — React, Next.js, Angular, Vue, Nuxt, Svelte, vanilla, React Native, Expo; creates the RUM application or turns RUM on |
 | **dd-instrument-lambda** | Instrument AWS Lambda functions with Datadog Serverless Monitoring — Serverless Framework, AWS SAM, AWS CDK, Terraform, SST, or datadog-ci |
@@ -171,6 +172,7 @@ npx skills add datadog-labs/agent-skills \
   --skill dd-instrument-code-coverage \
   --skill dd-instrument-lambda \
   --skill dd-instrument-llmo \
+  --skill dd-instrument-otel \
   --skill dd-instrument-product-analytics \
   --skill dd-instrument-rum \
   --skill dd-instrument-shipdog \

@@ -86,6 +86,7 @@
     "./dd-instrument-code-coverage/",
     "./dd-instrument-lambda/",
     "./dd-instrument-llmo/",
+    "./dd-instrument-otel/",
     "./dd-instrument-product-analytics/",
     "./dd-instrument-sourcemaps/",
     "./dd-instrument-rum/",

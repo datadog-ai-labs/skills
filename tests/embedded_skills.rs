@@ -191,7 +191,7 @@ fn every_shared_file_a_skill_names_exists() {
 fn kubernetes_opentelemetry_skills_pin_one_guide_revision() {
     // Before bumping, run `tools/check-k8s-otel-guide.sh <new revision>`: it checks the rule IDs and headings that
     // the skills cite, and lists the skill content waiting on upstream pull requests that the revision now includes.
-    const GUIDE_REV: &str = "GUIDE_REV=e128a162aad660db8b8349c821ba69c0bd42a78d";
+    const GUIDE_REV: &str = "GUIDE_REV=c7ecb51e47ddd57478ae10cd7b5e365b08950a47";
     let leaves = [
         "install-otel",
         "adapt-otel",

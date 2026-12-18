@@ -129,13 +129,18 @@ itself, deterministically, and stops with a `next` only where a human must answe
 
 **Ask first** - only what the user's request has not already said:
 
-1. Which GCP project to track costs for, and whether the billing export lives in that project or
-   a different one (`--export-project`).
+1. Whether the billing export lives in the project whose costs are tracked or a different one
+   (`--export-project`).
 2. Whether they already have a **Detailed usage cost export** to reuse (`--existing-export` with
    its `--dataset`; an existing export is reused, never moved) or want a new dataset (`--dataset`
    if they want a name other than `datadog_billing_export`; `--location` when they name a location
    for it).
 3. A bucket name, if they insist on one (`--bucket-name`); otherwise the script picks the default.
+
+Never ask which GCP project to track as a typed value: the GCP integration is set up first, so
+`setup` (run without `--project`) stops with `choose_project` and offers the projects its service
+account can see. Free text is the fallback only when that list is empty or the user names a
+project it does not list.
 
 Do not ask about the service account, the billing account, the BigQuery APIs or the console
 export yet: `setup` finds those, and its `next` says what to ask.
@@ -153,12 +158,16 @@ registered with Datadog - then **ask** one confirmation: **Run it** / **Stop**. 
 
 ```bash
 python3 -I -B <skill>/scripts/gcp_ccm.py setup --site <site> \
-  --project <project> \
+  [--project <project>] \
   [--export-project <export_project>] [--client-email <client_email>] \
   [--billing-account <billing_account>] [--dataset <dataset>] [--existing-export] \
   [--location <location>] [--bucket-name <bucket_name>] [--export-saved] \
   [--enable-resource-collection]
 ```
+
+Run the first `setup` without `--project` (unless the user already named the project): it stops
+with `choose_project`, whose `projects` are the integrated service account's
+`accessible_projects`. Ask with those as the options, then rerun with `--project <id>`.
 
 ### What a `next` stop means
 
@@ -169,6 +178,7 @@ the flag that carries the answer:
 |---|---|
 | `integration_missing` | No GCP integration exists. Run the **dd-gcp-integration** skill first (its own mode pick applies), then rerun `setup` unchanged |
 | `choose_account` | Several service accounts are integrated. **Ask** which one (the `accounts` list), rerun with `--client-email <email>` |
+| `choose_project` | No `--project` was given. **Ask** which project to track costs for: the `projects` list (the integration's `accessible_projects`) as options, free text for a project it does not list or when the list is empty, rerun with `--project <id>` |
 | `resource_collection_off` | CCM needs resource collection. **Ask** whether to turn it on for that account; after a yes, rerun with `--enable-resource-collection` |
 | `already_configured` | The export project already has a cost config - never add a second. Name its dataset, bucket and `status` from `configs`, and **ask**: **CCM is already set up - verify and finish** (Phase 4), **Set up a different project**, or **Stop** |
 | `choose_billing_account` | Several billing accounts are open. **Ask** which one pays for the projects to track (always ask, even with two), rerun with `--billing-account <id>` |

@@ -45,6 +45,7 @@ The main skills are listed here. The [Install](#install) section lists every ski
 | **dd-nebius-agent-fleet-installation-on-clusters** | Install the Datadog Agent fleet on the Nebius Managed Kubernetes clusters of a connected tenant — one managed install rule, Operator rollout |
 | **dd-nebius-integration** | Connect a Nebius Cloud tenant to Datadog — log streams through the Nebius Cloud integration |
 | **dd-openai-onboarding** | Connect OpenAI to Datadog — org-wide API usage metrics and costs in Cloud Cost Management |
+| **dd-openai-usage-and-cost** | Connect an OpenAI organization to Datadog — its API usage metrics and costs in Cloud Cost Management |
 | **dd-pagerduty-onboarding** | Connect PagerDuty to Datadog — monitors trigger and resolve incidents on PagerDuty services |
 | **dd-slack-integration** | Connect a commercial Slack workspace to Datadog — alerts and notifications in a channel, talk to @Datadog |
 
@@ -180,6 +181,7 @@ npx skills add datadog-labs/agent-skills \
   --skill dd-oci-ccm \
   --skill dd-oci-integration \
   --skill dd-openai-onboarding \
+  --skill dd-openai-usage-and-cost \
   --skill dd-optimization-recommendations \
   --skill dd-orchestrator \
   --skill dd-pagerduty-onboarding \

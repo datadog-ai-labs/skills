@@ -3500,6 +3500,41 @@
       "lifecycle": null,
       "enabled": true,
       "visibility": "public"
+    },
+    {
+      "key": "dd-openai-usage-and-cost@s2",
+      "id": "dd-openai-usage-and-cost",
+      "kind": "lifecycle",
+      "product": null,
+      "action": "connect-openai",
+      "platform": [],
+      "cloud": [],
+      "scope": [],
+      "when": "day-2-on-demand",
+      "requires": [
+        {
+          "category": "foundation"
+        }
+      ],
+      "suggests": [],
+      "after": [],
+      "delivers": [],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-openai-usage-and-cost/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
     }
   ]
 }

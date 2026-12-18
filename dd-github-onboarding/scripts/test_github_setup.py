@@ -198,3 +198,253 @@ def test_wait_degrades_when_the_list_breaks_mid_poll():
     )
     assert installation_id is None
     assert name == "new-org"
+
+
+# --- preflight --------------------------------------------------------------
+
+import argparse
+
+
+def preflight_args():
+    return argparse.Namespace(site=None, pup="pup", org=None)
+
+
+def run_preflight(monkeypatch, *, site_from_pup=None, current_org=None,
+                  accounts=None, installations=None, stale=None):
+    if site_from_pup is not None:
+        monkeypatch.setattr(gs, "site_from_pup", lambda *a, **k: site_from_pup)
+    if current_org is not None:
+        monkeypatch.setattr(gs, "current_org", lambda *a, **k: current_org)
+    if accounts is not None:
+        monkeypatch.setattr(gs, "fetch_accounts", lambda *a, **k: accounts)
+    if installations is not None:
+        def fetch(pup, site, org=None):
+            if stale is not None:
+                raise stale
+            return installations
+        monkeypatch.setattr(gs, "fetch_installations", fetch)
+    import io, contextlib
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = gs.cmd_preflight(preflight_args())
+    return code, json.loads(out.getvalue())
+
+
+def test_preflight_green_run_asks_only_the_org_question(monkeypatch):
+    code, payload = run_preflight(
+        monkeypatch,
+        site_from_pup="datadoghq.com",
+        current_org=(["acme-org"], True),
+        accounts=[],
+        installations={})
+    assert code == 0
+    assert payload["status"] == "needs-input"
+    assert payload["site"] == "datadoghq.com"
+    assert payload["org_name"] == "acme-org"
+    assert payload["permission"] == "granted"
+    assert [d["kind"] for d in payload["decisions"]] == ["confirm_org"]
+
+
+def test_preflight_existing_accounts_ask_stop_or_continue(monkeypatch):
+    code, payload = run_preflight(
+        monkeypatch,
+        site_from_pup="datadoghq.com",
+        current_org=(["acme-org"], True),
+        accounts=[{"id": "1", "account_name": "acme", "repository_count": 3}],
+        installations={13572468: {"name": "acme", "status": "LINKED_TO_THIS_ORG",
+                                  "suspended_at": None}})
+    assert code == 0
+    decision, = payload["decisions"]
+    assert decision["kind"] == "existing_accounts"
+    assert "acme (3 repos)" in decision["question"]
+    assert "stop" in decision["question"]
+
+
+def test_preflight_blocked_without_integrations_manage(monkeypatch):
+    code, payload = run_preflight(
+        monkeypatch,
+        site_from_pup="datadoghq.com",
+        current_org=(["acme-org"], False),
+        accounts=[],
+        installations={})
+    assert code == 2
+    assert payload["status"] == "blocked"
+    assert payload["decisions"][0]["kind"] == "permission"
+
+
+def test_preflight_blocked_when_unauthenticated(monkeypatch):
+    def raise_unauthenticated(*a, **k):
+        raise gs.GitHubError("pup is not authenticated — run `pup auth login`, then retry")
+    monkeypatch.setattr(gs, "site_from_pup", raise_unauthenticated)
+    import io, contextlib
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = gs.cmd_preflight(preflight_args())
+    payload = json.loads(out.getvalue())
+    assert code == 2
+    assert payload["status"] == "blocked"
+    assert payload["decisions"][0]["kind"] == "authenticate"
+
+
+def test_preflight_blocked_when_pup_missing(monkeypatch):
+    def raise_missing(*a, **k):
+        raise gs.GitHubError("pup not found ('pup') — install the Datadog pup CLI")
+    monkeypatch.setattr(gs, "site_from_pup", raise_missing)
+    import io, contextlib
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = gs.cmd_preflight(preflight_args())
+    payload = json.loads(out.getvalue())
+    assert code == 2
+    assert payload["decisions"][0]["kind"] == "install_pup"
+
+
+def test_preflight_blocked_for_government_sites(monkeypatch):
+    def raise_gov(*a, **k):
+        raise gs.GitHubError(
+            "this onboarding skill does not support Datadog for Government"
+            " (ddog-gov.com); set up the integration from the Datadog app instead")
+    monkeypatch.setattr(gs, "site_from_pup", raise_gov)
+    import io, contextlib
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = gs.cmd_preflight(preflight_args())
+    payload = json.loads(out.getvalue())
+    assert code == 2
+    assert payload["decisions"][0]["kind"] == "unsupported_site"
+
+
+def test_preflight_reports_a_broken_installation_without_blocking(monkeypatch):
+    code, payload = run_preflight(
+        monkeypatch,
+        site_from_pup="datadoghq.com",
+        current_org=(["acme-org"], True),
+        accounts=[],
+        installations={},
+        stale=stale_error())
+    assert code == 0
+    assert payload["status"] == "needs-input"
+    assert payload["broken_installation"]["installation_id"] == 13572468
+
+
+# --- connect ----------------------------------------------------------------
+
+def connect_args(**overrides):
+    base = dict(site="datadoghq.com", pup="pup", org=None, open=False,
+                app_slug=None, continue_setup=False, interval=1.0,
+                timeout=10.0, verify_timeout=10.0)
+    base.update(overrides)
+    return argparse.Namespace(**base)
+
+
+def parse_json_stream(text):
+    """The consecutive indented JSON objects one command printed."""
+    decoder, objects, i, n = json.JSONDecoder(), [], 0, len(text)
+    while i < n:
+        while i < n and text[i] in " \t\r\n":
+            i += 1
+        if i >= n:
+            break
+        obj, i = decoder.raw_decode(text, i)
+        objects.append(obj)
+    return objects
+
+
+def run_connect(monkeypatch, *, existing=None, installs=None, accounts=None,
+                stale=None, verify=None, args=None):
+    monkeypatch.setattr(gs, "fetch_accounts", lambda *a, **k: next(accounts))
+    reads = {"n": 0}
+
+    def installations(*a, **k):
+        if stale is not None and reads["n"] >= 1:
+            raise stale
+        if installs is not None:
+            value = installs[min(reads["n"], len(installs) - 1)]
+            reads["n"] += 1
+            return value
+        return {}
+    monkeypatch.setattr(gs, "fetch_installations", installations)
+    monkeypatch.setattr(gs, "minted_install_url",
+                        lambda *a, **k: "https://github.com/apps/datadog-official/installations/new")
+    monkeypatch.setattr(gs, "link_installation",
+                        lambda *a, **k: None)
+    monkeypatch.setattr(gs, "webbrowser",
+                        type("Browser", (), {"open": staticmethod(lambda url: True)}))
+    if verify is not None:
+        monkeypatch.setattr(gs, "verify_account", lambda *a, **k: verify)
+    gs.time.monotonic = lambda: 0.0
+    gs.time.sleep = lambda seconds: None
+    import io, contextlib
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = gs.cmd_connect(args or connect_args())
+    return code, parse_json_stream(out.getvalue())
+
+
+def test_connect_happy_path_is_one_command(monkeypatch):
+    code, lines = run_connect(
+        monkeypatch,
+        accounts=iter([[], [], [{"id": "7", "account_name": "acme",
+                                "repository_count": 1}]]),
+        installs=[{}, {13572468: {"name": "acme", "status": gs.LINKABLE,
+                                  "suspended_at": None}}],
+        verify={"sync_status": "done", "source_code_integration": True,
+                "code_repositories": ["repo"], "code_repository_count": 1,
+                "pr_comment_repositories": ["repo"], "pr_comment_repository_count": 1,
+                "verified": True})
+    assert code == 0
+    assert lines[0]["phase"] == "authorize" and lines[0]["minted"] is True
+    final = lines[-1]
+    assert final["ok"] is True
+    assert final["github_account_name"] == "acme"
+    assert final["installation_id"] == 13572468
+
+
+def test_connect_guard_refuses_without_continue(monkeypatch):
+    code, lines = run_connect(
+        monkeypatch,
+        accounts=iter([[{"id": "7", "account_name": "acme",
+                         "repository_count": 1}]]),
+        args=connect_args(continue_setup=False))
+    assert code == 2
+    final = lines[-1]
+    assert final["ok"] is False
+    assert final["phase"] == "authorize"
+    assert final["code"] == "existing_accounts"
+
+
+def test_connect_survives_an_unreadable_installations_list(monkeypatch):
+    code, lines = run_connect(
+        monkeypatch,
+        accounts=iter([[], [], [{"id": "7", "account_name": "acme",
+                                "repository_count": 1}]]),
+        installs=[{}],
+        stale=stale_error(),
+        verify={"sync_status": "done", "source_code_integration": True,
+                "code_repositories": ["repo"], "code_repository_count": 1,
+                "pr_comment_repositories": ["repo"], "pr_comment_repository_count": 1,
+                "verified": True})
+    assert code == 0
+    final = lines[-1]
+    assert final["ok"] is True
+    assert final["installation_id"] is None
+    assert final["broken_installation"]["installation_id"] == 13572468
+
+
+def test_connect_reports_an_unverified_result_with_the_detail(monkeypatch):
+    code, lines = run_connect(
+        monkeypatch,
+        accounts=iter([[], [], [{"id": "7", "account_name": "acme",
+                                "repository_count": 1}]]),
+        installs=[{}, {13572468: {"name": "acme", "status": gs.LINKABLE,
+                                  "suspended_at": None}}],
+        verify={"sync_status": "done", "source_code_integration": False,
+                "code_repositories": [], "code_repository_count": 0,
+                "pr_comment_repositories": [], "pr_comment_repository_count": 0,
+                "verified": False})
+    assert code == 2
+    final = lines[-1]
+    assert final["ok"] is False
+    assert final["phase"] == "verify"
+    assert final["code"] == "unverified"
+    assert final["code_repositories"] == []

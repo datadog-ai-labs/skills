@@ -84,6 +84,11 @@ MINT_PATH = "/api/ui/integration/github/install"
 # `wait`'s link; the plain configuration page shows the connected accounts.
 INSTALL_REDIRECT_PATH = "/integrations/github/configuration"
 AVAILABLE_ACCOUNTS_PATH = "/api/v2/source-code/github/available-accounts-with-permissions"
+# The signed-in user's profile: its `included` carries the user's orgs and the
+# permissions their roles grant — one call answers both the org to confirm and
+# whether this session may connect the integration.
+CURRENT_USER_PATH = "/api/v2/current_user"
+MANAGE_INTEGRATIONS = "manage_integrations"
 # Permissions `verify` checks: reading code powers code snippets in stack
 # traces (Source Code Integration); writing pull requests powers PR comments.
 CODE_READ = {"contents": "read"}
@@ -216,6 +221,25 @@ def with_permission_help(message):
     if permission_error(message):
         return f"{message} — {PERMISSION_HELP}"
     return message
+
+
+def error_code(error):
+    """Classify a GitHubError for `connect`'s error envelope: the host relays
+    the code's route instead of re-deriving it from prose."""
+    if isinstance(error, StaleInstallationError):
+        return "broken_installation"
+    text = str(error)
+    if permission_error(text):
+        return "permission"
+    if "not authenticated" in text or "HTTP 401" in text:
+        return "unauthenticated"
+    if "timed out" in text:
+        return "poll_timeout"
+    if "several installations became linkable" in text:
+        return "choose_installation"
+    if "already connected" in text:
+        return "existing_accounts"
+    return "api"
 
 
 def normalize_site(site):
@@ -408,6 +432,27 @@ def fetch_all(pup, site, path, what, fields=None, org=None):
 
 def fetch_accounts(pup, site, org=None):
     return parse_accounts(fetch_all(pup, site, ACCOUNTS_PATH, "listing the GitHub accounts", org=org))
+
+
+def current_org(pup, site, org=None):
+    """(org names, Integrations Manage granted?) from the signed-in user.
+
+    GET current_user's `included` carries the user's orgs and the permissions
+    their roles grant, so one read-only call answers both the org this session
+    would set up and whether it may connect the integration at all. An include
+    without any permissions means the answer never arrived (an org grants a
+    signed-in user something), which is None — unknown, not a definite no."""
+    payload = api_json(pup_api(pup, site, "GET", CURRENT_USER_PATH, org=org),
+                       "reading the current user")
+    included = payload.get("included") or []
+    names = [str((entry.get("attributes") or {}).get("name"))
+             for entry in included if entry.get("type") == "orgs"]
+    permissions = [entry for entry in included if entry.get("type") == "permissions"]
+    granted = any(
+        str((entry.get("attributes") or {}).get("name")) == MANAGE_INTEGRATIONS
+        for entry in permissions
+    )
+    return [name for name in names if name], (granted if permissions else None)
 
 
 def fetch_installations(pup, site, org=None):
@@ -828,6 +873,228 @@ def cmd_wait(args):
         if stale:
             print(f"note: {stale}")
     return 0
+
+
+def cmd_preflight(args):
+    """Every precondition in one read-only call, as JSON for the driving agent.
+
+    The checks the SKILL.md used to ask the host to run one bash call at a
+    time — pup presence and authentication, site, Government refusal, the
+    org, Integrations Manage, and the existing accounts/installations — all
+    happen here, in one process, and the answer names the only question the
+    run still needs a human for. Nothing is written and no browser opens.
+
+    `status` is `needs-input` (exit 0): ask the `decisions` question, then run
+    `connect` — with `--continue` when the decision was to connect anyway. Or
+    `blocked` (exit 2): no path forward until the blocker is cleared; the
+    decision carries what to do. The JSON is complete either way, so the host
+    never re-runs a raw `pup` call to diagnose."""
+    def emit(payload):
+        print(json.dumps(payload, indent=2))
+        return 0 if payload["status"] != "blocked" else 2
+
+    def decision(kind, question, **extra):
+        return {"kind": kind, "question": question, **extra}
+
+    # Site and authentication, from pup itself. --site bypasses pup for the
+    # site, but every later check still needs a working, authenticated pup.
+    try:
+        site = resolve_site(args)
+    except GitHubError as e:
+        text = str(e)
+        if "pup not found" in text:
+            return emit({"status": "blocked", "site": args.site, "decisions": [decision(
+                "install_pup",
+                "pup (the Datadog CLI this flow drives) is not installed — install it now?",
+                how=PUP_MISSING)]})
+        if "Datadog for Government" in text:
+            return emit({"status": "blocked", "site": None, "decisions": [decision(
+                "unsupported_site", None, detail=text)]})
+        if "not authenticated" in text:
+            return emit({"status": "blocked", "site": None, "decisions": [decision(
+                "authenticate",
+                "pup is not authenticated — run `pup auth login` (it needs a browser) and retry",
+                detail="pup reports the session for the site in DD_SITE (default"
+                       " datadoghq.com) or the named --org: a login for another site"
+                       " shows as unauthenticated here")]})
+        return emit({"status": "blocked", "site": None, "decisions": [decision(
+            "pup_unusable", None, detail=text)]})
+
+    # The org this session would set up, and whether it may connect at all.
+    try:
+        orgs, manage = current_org(args.pup, site, args.org)
+        accounts = fetch_accounts(args.pup, site, args.org)
+        try:
+            installs = fetch_installations(args.pup, site, args.org)
+            stale = None
+        except StaleInstallationError as e:
+            installs, stale = {}, e
+    except GitHubError as e:
+        return emit({"status": "blocked", "site": site, "decisions": [decision(
+            "error", None, detail=str(e), code=error_code(e))]})
+
+    payload = {
+        "status": "needs-input",
+        "site": site,
+        # One org per session is the norm; null means the profile named
+        # several or none, and the question says so instead of guessing.
+        "org_name": orgs[0] if len(orgs) == 1 else None,
+        "orgs": orgs,
+        "permission": "granted" if manage else ("missing" if manage is False else "unknown"),
+        "accounts": accounts,
+        "installations": {str(k): v for k, v in installs.items()},
+        **({"broken_installation": stale.as_json()} if stale else {}),
+    }
+
+    if manage is False:
+        # No point opening anything: every connect call would 403.
+        payload["status"] = "blocked"
+        payload["decisions"] = [decision(
+            "permission",
+            None,
+            detail=f"this Datadog session lacks Integrations Manage"
+                   f" ({MANAGE_INTEGRATIONS}), which authorizes the connect",
+            how=PERMISSION_HELP)]
+        return emit(payload)
+
+    if accounts:
+        # One question instead of two: the org is in the question, the
+        # existing connection in the options.
+        names = ", ".join(
+            f"{a['account_name']} ({a['repository_count']} repos)" for a in accounts)
+        payload["decisions"] = [decision(
+            "existing_accounts",
+            f"Set up the GitHub integration for the Datadog org"
+            f" {payload['org_name'] or 'you are signed in to'} on {site}?"
+            f" These GitHub accounts are already connected: {names}."
+            " (1) stop — the existing connection already covers you,"
+            " or (2) continue and connect another GitHub?",
+            accounts=accounts)]
+    else:
+        payload["decisions"] = [decision(
+            "confirm_org",
+            f"Set up the GitHub integration for the Datadog org"
+            f" {payload['org_name'] or 'you are signed in to'} on {site}?")]
+    return emit(payload)
+
+
+def cmd_connect(args):
+    """The whole connect as one command, as JSON: guard on existing accounts,
+    mint and open the install URL, poll until the install lands (linking the
+    installation when the list allows, falling back to accounts when it does
+    not), then verify what the connect unlocked.
+
+    One progress object prints as soon as the install URL exists — relay it to
+    the user; the final object carries the verified summary or the error
+    envelope: {ok: false, phase, code, error} with `code` naming the route
+    (permission, broken_installation, poll_timeout, ...) so the host never
+    classifies prose. `--continue` is the user's answer to preflight's
+    existing-accounts question; without it the guard refuses exactly like
+    `authorize`. Exit 0 only when the connect is verified."""
+    site = resolve_site(args)
+
+    def fail(phase, error):
+        print(json.dumps({
+            "ok": False,
+            "phase": phase,
+            "code": error_code(error),
+            "error": str(error),
+            "site": site,
+        }, indent=2))
+        return 2
+
+    # --- authorize: guard, mint, open --------------------------------------
+    try:
+        existing = fetch_accounts(args.pup, site, args.org)
+        if existing and not args.continue_setup:
+            raise GitHubError(
+                "GitHub accounts are already connected on this org: "
+                + ", ".join(a["account_name"] for a in existing)
+                + " — confirm with the user whether they want to connect another"
+                  " GitHub, then re-run with --continue"
+            )
+        mint_error = None
+        try:
+            url = minted_install_url(args.pup, site, args.org)
+        except GitHubError as e:
+            # The public install screen still lands the connect (the poll
+            # links it); only the post-install redirect degrades.
+            mint_error = str(e)
+            url = install_url(site, args.app_slug)
+        opened = webbrowser.open(url) if args.open else False
+    except GitHubError as e:
+        return fail("authorize", e)
+
+    print(json.dumps({
+        "ok": None,
+        "phase": "authorize",
+        "url": url,
+        "minted": mint_error is None,
+        "opened_browser": opened,
+        **({"mint_error": mint_error} if mint_error else {}),
+    }, indent=2), flush=True)
+
+    # --- poll: until the installation lands and links ------------------------
+    seen = {}
+
+    def installations():
+        try:
+            return fetch_installations(args.pup, site, args.org)
+        except StaleInstallationError as e:
+            seen["stale"] = e
+            raise
+
+    try:
+        installation_id, name, new = wait_for_connect(
+            installations,
+            lambda i: link_installation(args.pup, site, i, args.org),
+            lambda: fetch_accounts(args.pup, site, args.org),
+            interval=args.interval,
+            timeout=args.timeout,
+            site=site,
+        )
+    except GitHubError as e:
+        print(json.dumps({
+            "ok": False,
+            "phase": "poll",
+            "code": error_code(e),
+            "error": str(e),
+            "site": site,
+            **({"broken_installation": seen["stale"].as_json()}
+               if isinstance(e, GitHubError) and "stale" in seen else {}),
+        }, indent=2))
+        return 2
+
+    # --- verify: what the connect unlocked ----------------------------------
+    account = new[0]
+    try:
+        result = verify_account(
+            lambda: fetch_sync_status(args.pup, site, account["id"], args.org),
+            lambda perms: fetch_repositories(args.pup, site, account["id"], perms, args.org),
+            lambda: code_read_accounts(args.pup, site, args.org),
+            account["account_name"],
+            interval=args.interval,
+            timeout=args.verify_timeout,
+        )
+    except GitHubError as e:
+        return fail("verify", e)
+
+    print(json.dumps({
+        "ok": result["verified"],
+        # The failure route for an exit 2: which check came up short (the
+        # verify fields below say which — e.g. an empty code_repositories
+        # means no repositories were picked on GitHub's install screen).
+        **({} if result["verified"] else {"phase": "verify", "code": "unverified"}),
+        "site": site,
+        "installation_id": installation_id,
+        "github_account_name": name,
+        "new_accounts": new,
+        "url": url,
+        "minted": mint_error is None,
+        **result,
+        **({"broken_installation": seen["stale"].as_json()} if "stale" in seen else {}),
+    }, indent=2))
+    return 0 if result["verified"] else 2
 
 
 def cmd_link(args):
@@ -1544,6 +1811,34 @@ def main(argv=None):
     accounts = sub.add_parser("accounts", help="list GitHub accounts and app installations")
     common(accounts)
 
+    pre = sub.add_parser(
+        "preflight",
+        help="every precondition check in one read-only call (JSON): site, auth,"
+             " org, Integrations Manage, existing accounts",
+    )
+    common(pre)
+
+    con = sub.add_parser(
+        "connect",
+        help="the whole connect in one command (JSON): authorize, poll, link, verify",
+    )
+    con.add_argument("--open", action="store_true",
+                     help="open the install URL in the user's browser")
+    con.add_argument("--app-slug",
+                     help=f"GitHub App slug to install (default: {APP_SLUG})")
+    con.add_argument(
+        "--continue", dest="continue_setup", action="store_true",
+        help="proceed even when accounts are already connected (the user confirmed"
+             " they want to connect another GitHub)",
+    )
+    con.add_argument("--interval", type=float, default=5.0,
+                    help="seconds between polls (default: 5)")
+    con.add_argument("--timeout", type=float, default=300.0,
+                    help="give up waiting for the install after this many seconds (default: 300)")
+    con.add_argument("--verify-timeout", type=float, default=120.0,
+                    help="give up waiting for the repository sync after this many seconds (default: 120)")
+    common(con)
+
     authz = sub.add_parser(
         "authorize", help="open GitHub's install screen for the Datadog GitHub App (guards on existing accounts)"
     )
@@ -1640,6 +1935,10 @@ def main(argv=None):
     try:
         if args.command == "accounts":
             return cmd_accounts(args)
+        if args.command == "preflight":
+            return cmd_preflight(args)
+        if args.command == "connect":
+            return cmd_connect(args)
         if args.command == "authorize":
             return cmd_authorize(args)
         if args.command == "wait":

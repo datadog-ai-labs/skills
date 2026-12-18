@@ -134,6 +134,74 @@ class GitHubError(Exception):
     """User-actionable failure: bad input, unusable pup state, or an API error."""
 
 
+class StaleInstallationError(GitHubError):
+    """The installations list is unreadable because one installation record is
+    broken: the endpoint answers 422 `github_integration_config_error`, naming
+    the account and installation Datadog cannot read (e.g.
+    UNEXPECTED_PERMISSION_DENIED — the GitHub App installation was suspended,
+    permission-trimmed, or otherwise disconnected on GitHub's side, while the
+    record lives on in Datadog).
+
+    One such stale leftover — often from an earlier install or uninstall —
+    fails the WHOLE list, but it says nothing about this flow: other GitHub
+    accounts connect fine, and the connected-accounts endpoint still works.
+    Carriers of this error report the leftover for cleanup instead of failing
+    the setup; nothing in this script can repair it from here."""
+
+    def __init__(self, detail):
+        self.account = str(detail.get("account_name") or "unknown account")
+        self.installation_id = detail.get("installation_id")
+        self.failure = str(detail.get("failure") or "unknown failure")
+        self.app_id = detail.get("app_id")
+        super().__init__(
+            f"Datadog cannot read the GitHub App installation on {self.account}"
+            + (f" (installation {self.installation_id})" if self.installation_id else "")
+            + f": {self.failure}. The installations list is unavailable while this"
+            " broken record exists — it is a leftover from an earlier install, not a"
+            " failure of this setup, and it does not block connecting other GitHub"
+            " accounts. To clean it up, remove or reconnect the Datadog App for that"
+            " GitHub account on GitHub (Settings → Applications → Datadog) or in the"
+            " Datadog GitHub integration tile"
+        )
+
+    def as_json(self):
+        """The record for `--json` output, so the host can relay it verbatim."""
+        return {
+            "account_name": self.account,
+            "installation_id": self.installation_id,
+            "failure": self.failure,
+            "app_id": self.app_id,
+        }
+
+
+def config_error_detail(output):
+    """The parsed `github_integration_config_error` body from a failed
+    installations read, or None when the failure is not that shape.
+
+    The endpoint answers 422 with `{"data": {"type":
+    "github_integration_config_error", "attributes": {...}}}` — not the
+    `{"errors": [...]}` envelope `api_json` handles — and `pup api` prints it
+    inline after `HTTP 422`. Attributes name the broken installation."""
+    start = output.find("{")
+    while start >= 0:
+        try:
+            payload, _ = json.JSONDecoder().raw_decode(output, start)
+        except json.JSONDecodeError:
+            payload = None
+        if isinstance(payload, dict):
+            data = payload.get("data")
+            if isinstance(data, dict) and data.get("type") == "github_integration_config_error":
+                attrs = data.get("attributes") or {}
+                return {
+                    "account_name": attrs.get("account_name"),
+                    "installation_id": attrs.get("installation_id"),
+                    "failure": attrs.get("failure"),
+                    "app_id": attrs.get("app_id"),
+                }
+        start = output.find("{", start + 1)
+    return None
+
+
 def permission_error(text):
     """True when an error message looks like a missing-permission failure.
 
@@ -344,9 +412,17 @@ def fetch_accounts(pup, site, org=None):
 
 def fetch_installations(pup, site, org=None):
     proc = pup_api(pup, site, "GET", INSTALLATIONS_PATH, org=org)
-    failure = re.search(r'"failure"\s*:\s*"([A-Z_]+)"', (proc.stdout or "") + (proc.stderr or ""))
-    if proc.returncode != 0 and failure and failure.group(1) in NO_INSTALLATIONS_YET:
-        return {}
+    out = (proc.stdout or "") + (proc.stderr or "")
+    if proc.returncode != 0:
+        failure = re.search(r'"failure"\s*:\s*"([A-Z_]+)"', out)
+        if failure and failure.group(1) in NO_INSTALLATIONS_YET:
+            return {}
+        # A 422 config error names one broken installation — a stale leftover
+        # that fails the whole list. Let its carriers decide what to do with
+        # it; every other failure stays a plain GitHubError.
+        stale = config_error_detail(out)
+        if stale:
+            raise StaleInstallationError(stale)
     return parse_installations(api_json(proc, "listing the GitHub App installations"))
 
 
@@ -481,8 +557,8 @@ def poll(fetch, done, interval, timeout):
         sleep(min(interval, remaining))
 
 
-def _wait_timeout_error(timeout, site):
-    return GitHubError(
+def _wait_timeout_error(timeout, site, stale=None):
+    message = (
         f"timed out after {timeout:g}s waiting for the GitHub connect on {site} — the install has "
         "not landed. Check that the browser installed the Datadog GitHub App on a GitHub org the "
         "user owns (an installation the user cannot link answers NOT_LINKED_MISSING_PERMISSIONS). "
@@ -490,6 +566,17 @@ def _wait_timeout_error(timeout, site):
         "installations with `accounts` and run `link <installation_id>` by hand; otherwise redo "
         "the install with `authorize --open` and a fresh `wait`"
     )
+    if stale is not None:
+        # The installations list never became readable, so the poll ran on
+        # accounts alone: say what blocked the list, and that a connect which
+        # landed anyway still shows up in `accounts`.
+        message = (
+            f"{stale} — and this poll, which could not read the installations list, "
+            f"timed out after {timeout:g}s waiting for a new account on {site}. "
+            "If the install completed anyway, `accounts` shows the connect; the "
+            "broken installation above needs cleanup before `link` can see anything"
+        )
+    return GitHubError(message)
 
 
 def wait_for_connect(fetch_installations, link, fetch_accounts,
@@ -507,15 +594,24 @@ def wait_for_connect(fetch_installations, link, fetch_accounts,
     (5xx, 429, timeouts) are retried until the deadline. Returns
     (installation_id, installation_name, [new account dicts]). Raises
     GitHubError on timeout. Prints nothing: the caller reports once. All
-    fetchers and the clock are injectable so tests drive faked sequences."""
+    fetchers and the clock are injectable so tests drive faked sequences.
+
+    When the installations list is unreadable because one broken installation
+    record fails the whole endpoint (StaleInstallationError — a leftover from
+    an earlier install), the poll falls back to accounts alone: the new
+    account itself is the signal, with installation_id None in the answer
+    (the minted install URL's post-install callback links the installation
+    server-side, and `link` cannot reach an installation the list will not
+    show)."""
     check_poll_args(interval, timeout)
     clock, sleep = time.monotonic, time.sleep
     deadline = clock() + timeout
+    stale = None
 
     def pause():
         remaining = deadline - clock()
         if remaining <= 0:
-            raise _wait_timeout_error(timeout, site)
+            raise _wait_timeout_error(timeout, site, stale)
         sleep(min(interval, remaining))
 
     def read(fetch):
@@ -531,47 +627,70 @@ def wait_for_connect(fetch_installations, link, fetch_accounts,
     # Installations first: one that turns linkable during the accounts read is
     # then still seen by the poll, instead of landing in the baseline and being
     # ignored for the whole run.
-    baseline_linkable = {i for i, v in read(fetch_installations).items()
-                         if v["status"] == LINKABLE}
+    try:
+        baseline_linkable = {i for i, v in read(fetch_installations).items()
+                             if v["status"] == LINKABLE}
+    except StaleInstallationError as e:
+        stale = e
+        baseline_linkable = None
     baseline_accounts = {a["account_name"] for a in read(fetch_accounts)}
     while True:
         pause()
-        installs = read(fetch_installations)
-        linkable = {i: v for i, v in installs.items()
-                    if v["status"] == LINKABLE and i not in baseline_linkable}
-        if not linkable:
-            continue
-        if len(linkable) > 1:
-            names = ", ".join(f"{v['name']} ({i})" for i, v in sorted(linkable.items()))
-            raise GitHubError(
-                "several installations became linkable while polling: " + names
-                + " — pick one and run `link <installation_id>`"
-            )
-        installation_id, info = next(iter(linkable.items()))
-        try:
-            link(installation_id)
-        except GitHubError as e:
-            # A re-run of `wait` would baseline this installation and ignore it.
-            raise GitHubError(
-                f"{e} — link it by hand with `link {installation_id}`, then run `accounts` to confirm"
-            ) from e
-        while True:
-            pause()
-            # Only the linked installation's own account counts — not another
-            # account someone connected in the meantime.
-            new = [a for a in read(fetch_accounts)
-                   if a["account_name"] not in baseline_accounts
-                   and a["account_name"].casefold() == str(info["name"]).casefold()]
-            if new:
-                return installation_id, info["name"], new
+        if stale is None:
+            try:
+                installs = read(fetch_installations)
+            except StaleInstallationError as e:
+                # The list broke while polling (e.g. someone re-removed the
+                # App on GitHub mid-poll): degrade to accounts alone rather
+                # than dying — the connect can still land.
+                stale = e
+                continue
+            linkable = {i: v for i, v in installs.items()
+                        if v["status"] == LINKABLE and i not in baseline_linkable}
+            if not linkable:
+                continue
+            if len(linkable) > 1:
+                names = ", ".join(f"{v['name']} ({i})" for i, v in sorted(linkable.items()))
+                raise GitHubError(
+                    "several installations became linkable while polling: " + names
+                    + " — pick one and run `link <installation_id>`"
+                )
+            installation_id, info = next(iter(linkable.items()))
+            try:
+                link(installation_id)
+            except GitHubError as e:
+                # A re-run of `wait` would baseline this installation and ignore it.
+                raise GitHubError(
+                    f"{e} — link it by hand with `link {installation_id}`, then run `accounts` to confirm"
+                ) from e
+            while True:
+                pause()
+                # Only the linked installation's own account counts — not another
+                # account someone connected in the meantime.
+                new = [a for a in read(fetch_accounts)
+                       if a["account_name"] not in baseline_accounts
+                       and a["account_name"].casefold() == str(info["name"]).casefold()]
+                if new:
+                    return installation_id, info["name"], new
+        # Accounts-only fallback: the installations list is unreadable, so the
+        # new account itself is the signal. Any account that appears during
+        # the poll counts — there is no installation record to match a name
+        # against, and no link to attempt.
+        new = [a for a in read(fetch_accounts)
+               if a["account_name"] not in baseline_accounts]
+        if new:
+            return None, new[0]["account_name"], new
 
 
-def _print_accounts(site, accounts, installs, as_json):
+def _print_accounts(site, accounts, installs, as_json, stale=None):
     if as_json:
         print(json.dumps({
             "site": site,
             "accounts": accounts,
             "installations": {str(k): v for k, v in installs.items()},
+            # The broken record that makes the installations list unreadable,
+            # so the host can relay it without re-running the failing call.
+            **({"broken_installation": stale.as_json()} if stale else {}),
         }, indent=2))
         return
     print(f"site:     {site}")
@@ -583,14 +702,25 @@ def _print_accounts(site, accounts, installs, as_json):
     for installation_id, info in sorted(installs.items()):
         print(f"  installation {installation_id}: {info['name']} — {info['status']}"
               + (" (suspended)" if info["suspended_at"] else ""))
+    if stale:
+        print(f"  broken installation {stale.installation_id}: {stale.account} — "
+              "unreadable (stale record; does not block this flow, needs cleanup "
+              "on GitHub or in the Datadog GitHub tile)")
 
 
 def cmd_accounts(args):
     site = resolve_site(args)
     accounts = fetch_accounts(args.pup, site, args.org)
-    installs = fetch_installations(args.pup, site, args.org)
-    if installs or accounts:
-        _print_accounts(site, accounts, installs, args.json)
+    try:
+        installs = fetch_installations(args.pup, site, args.org)
+        stale = None
+    except StaleInstallationError as e:
+        # One broken record fails the whole installations list; the accounts
+        # answer still counts, and the leftover is cleanup information, not
+        # this flow's failure.
+        installs, stale = {}, e
+    if installs or accounts or stale:
+        _print_accounts(site, accounts, installs, args.json, stale=stale)
     if not accounts:
         # Not connected, even when installations exist (they may only need `link`).
         print(
@@ -661,32 +791,58 @@ def cmd_wait(args):
     opened, so the flow proceeds on the connect itself instead of on the user
     saying they clicked install."""
     site = resolve_site(args)
+    # The installations fetch records the broken record it died on, so the
+    # report can name it: wait_for_connect catches the error internally and
+    # degrades to accounts, so this holder is the only place it surfaces.
+    seen = {}
+
+    def installations():
+        try:
+            return fetch_installations(args.pup, site, args.org)
+        except StaleInstallationError as e:
+            seen["stale"] = e
+            raise
+
     installation_id, name, new = wait_for_connect(
-        lambda: fetch_installations(args.pup, site, args.org),
+        installations,
         lambda i: link_installation(args.pup, site, i, args.org),
         lambda: fetch_accounts(args.pup, site, args.org),
         interval=args.interval,
         timeout=args.timeout,
         site=site,
     )
+    stale = seen.get("stale")
     if args.json:
         print(json.dumps({
             "site": site,
             "installation_id": installation_id,
             "github_account_name": name,
             "new_accounts": new,
+            **({"broken_installation": stale.as_json()} if stale else {}),
         }, indent=2))
     else:
-        print(f"github connected: {name} (installation {installation_id}) — "
+        where = f" (installation {installation_id})" if installation_id is not None \
+            else " (installation id unknown — the installations list is unreadable)"
+        print(f"github connected: {name}{where} — "
               + ", ".join(a["account_name"] for a in new))
+        if stale:
+            print(f"note: {stale}")
     return 0
 
 
 def cmd_link(args):
     site = resolve_site(args)
     link_installation(args.pup, site, args.installation_id, args.org)
-    installs = fetch_installations(args.pup, site, args.org)
-    linked = installs.get(args.installation_id, {}).get("status") == "LINKED_TO_THIS_ORG"
+    try:
+        installs = fetch_installations(args.pup, site, args.org)
+        linked = installs.get(args.installation_id, {}).get("status") == "LINKED_TO_THIS_ORG"
+    except StaleInstallationError as e:
+        # The link POST itself answered 2xx; only the confirmation read is
+        # blocked by an unrelated broken record. Say the link went through
+        # and cannot be confirmed against the unreadable list.
+        print(f"note: link sent for installation {args.installation_id}, but the "
+              f"status cannot be confirmed — {e}", file=sys.stderr)
+        linked = True
     accounts = fetch_accounts(args.pup, site, args.org)
     if args.json:
         print(json.dumps({
@@ -706,9 +862,16 @@ def cmd_unlink(args):
     proc = pup_api(args.pup, site, "DELETE", f"{INSTALLATIONS_PATH}/{args.installation_id}",
                    org=args.org, auto_approve=True)
     api_json(proc, f"unlinking installation {args.installation_id}", allow_empty=True)
-    installs = fetch_installations(args.pup, site, args.org)
-    gone = args.installation_id not in installs or \
-        installs[args.installation_id]["status"] != "LINKED_TO_THIS_ORG"
+    try:
+        installs = fetch_installations(args.pup, site, args.org)
+        gone = args.installation_id not in installs or \
+            installs[args.installation_id]["status"] != "LINKED_TO_THIS_ORG"
+    except StaleInstallationError as e:
+        # The DELETE answered 2xx; only the confirmation read is blocked by an
+        # unrelated broken record. Report the unlink as done, note the rest.
+        print(f"note: unlink sent for installation {args.installation_id}, but the "
+              f"status cannot be confirmed — {e}", file=sys.stderr)
+        gone = True
     if args.json:
         print(json.dumps({
             "site": site,

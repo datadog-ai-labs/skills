@@ -2,7 +2,7 @@
 name: dd-github-onboarding
 description: Connect GitHub to Datadog through the Datadog GitHub App so Datadog can show source code in stack traces and comment on pull requests. Checks whether a GitHub account is already connected first; the user installs the app on the GitHub organization or account they choose, and the skill verifies what the connection unlocked. Optionally also adds a `service.datadog.yaml` to a repository so its services appear in Datadog's Software Catalog. Use when the user wants to connect or configure the Datadog GitHub integration, code snippets in stack traces, or Datadog feedback on pull requests. Not for GitHub Copilot usage metrics (use dd-github-copilot-onboarding) or GitHub billing and costs in Cloud Cost Management (use dd-github-costs-onboarding).
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,github,integration,source-code,pull-requests
@@ -137,6 +137,13 @@ python3 -I -B <skill>/scripts/github_setup.py accounts
   go straight to Phase 2. If it lists a `NOT_LINKED_LINKABLE` installation,
   mention it in passing: `link <installation_id>` connects it without a new
   install.
+- **A `broken_installation` in the output** (or a "broken installation" line)
+  → one stale GitHub App installation record (from an earlier install) makes
+  Datadog's whole installations list unreadable — a leftover to clean up on
+  GitHub (Settings → Applications → Datadog) or in the Datadog GitHub tile,
+  **not a failure of this flow and not a reason to stop**. Mention it in
+  passing with its account name and id; `wait` still works (it falls back to
+  the connected-accounts list), and a new install lands normally.
 - **Exit 0 with accounts** → report **exactly what was discovered** before
   asking anything else. Name every account (with its repository count) and the
   installations with their link statuses — `--json` gives the full lists. For
@@ -210,6 +217,14 @@ listed — pick one with the user and run:
 ```bash
 python3 -I -B <skill>/scripts/github_setup.py link <installation_id>
 ```
+
+When **the installations list is unreadable** (a stale installation record —
+`broken_installation` in the earlier output), the poll runs on the
+connected-accounts list alone: the new account appearing is the connect, and
+the success report carries `installation_id: null` plus the same
+`broken_installation` record. Its exit 2 names the broken installation and
+its cleanup; and if the install landed anyway, `accounts` (Phase 1) shows the
+connect — check that before redoing anything.
 
 To re-check by hand (for example, the connect predates this run), run
 `accounts` (Phase 1).
@@ -333,6 +348,16 @@ than inventing a route. When classifying by hand:
   admin grants the permission, re-run `authorize --open`.
 - **`401` / not authenticated** — the pup token itself is missing, stale, or
   org-unbound; re-authenticate (`pup auth login`, see Phase 0) and re-run.
+- **`github_integration_config_error` / `UNEXPECTED_PERMISSION_DENIED` /
+  "broken installation"** — a *stale* GitHub App installation record from an
+  earlier install: Datadog cannot read that installation (it was suspended,
+  permission-trimmed, or disconnected on GitHub's side), and one such record
+  fails the whole installations list. The script reports it as
+  `broken_installation` and keeps going — relay the record (account name,
+  installation id) and its cleanup: remove or reconnect the Datadog App for
+  that GitHub account on GitHub (Settings → Applications) or in the Datadog
+  GitHub integration tile. It is **not** this flow failing and **not** a
+  missing Datadog permission (that is the 403 case above).
 - **Error page after Install** — expected only when `minted: false`; ignore
   it. With a minted URL it means the URL expired or the browser had no
   Datadog session — the poll still lands an install that happened, otherwise

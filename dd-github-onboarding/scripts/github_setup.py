@@ -1079,6 +1079,20 @@ def cmd_connect(args):
     except GitHubError as e:
         return fail("verify", e)
 
+    # The accounts-only fallback could not see the installation id while it
+    # polled; resolve it now so the final object needs no follow-up call
+    # (an unreadable list keeps null — the account is the identifier).
+    if installation_id is None:
+        try:
+            installs = fetch_installations(args.pup, site, args.org)
+            installation_id = next(
+                (i for i, v in installs.items()
+                 if str(v.get("name") or "").casefold() == str(name).casefold()),
+                None,
+            )
+        except StaleInstallationError:
+            pass
+
     print(json.dumps({
         "ok": result["verified"],
         # The landing is a fact of its own: an unverified connect (exit 2)
@@ -1255,6 +1269,55 @@ def cmd_verify(args):
               + more(result["code_repositories"], result["code_repository_count"]))
         print(f"  pull request comments in: {names(result['pr_comment_repositories'])}"
               + more(result["pr_comment_repositories"], result["pr_comment_repository_count"]))
+    return 0 if result["verified"] else 2
+
+
+def cmd_status(args):
+    """The full current state in one read-only call: the connected accounts,
+    the installations and their link statuses (a broken installation is
+    reported, not fatal), and — for the account `--account` names, or the
+    only one connected — what that account unlocked (the verify checks,
+    bounded by --verify-timeout).
+
+    One JSON object, so the host never runs `accounts` and `verify` as two
+    separate approved commands to re-derive state. Exit 0 when everything
+    verified (or several accounts are listed without a verify — name one
+    with --account); exit 2 when nothing is connected or the verify failed."""
+    site = resolve_site(args)
+    accounts = fetch_accounts(args.pup, site, args.org)
+    try:
+        installs = fetch_installations(args.pup, site, args.org)
+        stale = None
+    except StaleInstallationError as e:
+        installs, stale = {}, e
+
+    payload = {
+        "site": site,
+        "accounts": accounts,
+        "installations": {str(k): v for k, v in installs.items()},
+        **({"broken_installation": stale.as_json()} if stale else {}),
+    }
+    if not accounts:
+        payload["error"] = "no GitHub account is connected on this org"
+        print(json.dumps(payload, indent=2))
+        return 2
+
+    result = None
+    account = None
+    if args.account or len(accounts) == 1:
+        account = pick_account(accounts, args.account)
+        result = verify_account(
+            lambda: fetch_sync_status(args.pup, site, account["id"], args.org),
+            lambda perms: fetch_repositories(args.pup, site, account["id"], perms, args.org),
+            lambda: code_read_accounts(args.pup, site, args.org),
+            account["account_name"],
+            interval=args.interval,
+            timeout=args.verify_timeout,
+        )
+        payload.update({"account": account["account_name"], **result})
+    print(json.dumps(payload, indent=2))
+    if result is None:
+        return 0  # a listing of several accounts; nothing failed
     return 0 if result["verified"] else 2
 
 
@@ -1893,6 +1956,18 @@ def main(argv=None):
     )
     common(verify)
 
+    status = sub.add_parser(
+        "status",
+        help="accounts + installations + what the account unlocked, in one read-only call (JSON)",
+    )
+    status.add_argument("--account",
+                        help="GitHub account to verify (default: the only one connected)")
+    status.add_argument("--interval", type=float, default=5.0,
+                         help="seconds between sync checks (default: 5)")
+    status.add_argument("--verify-timeout", type=float, default=120.0,
+                        help="give up waiting for the repository sync after this many seconds (default: 120)")
+    common(status)
+
     catalog_pr = sub.add_parser(
         "catalog-pr",
         help="open a PR adding service.datadog.yaml (Software Catalog demo) via the user's gh login",
@@ -1952,6 +2027,8 @@ def main(argv=None):
             return cmd_link(args)
         if args.command == "verify":
             return cmd_verify(args)
+        if args.command == "status":
+            return cmd_status(args)
         if args.command == "catalog-pr":
             return cmd_catalog_pr(args)
         if args.command == "catalog-wait":

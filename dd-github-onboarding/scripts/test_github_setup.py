@@ -449,3 +449,109 @@ def test_connect_reports_an_unverified_result_with_the_detail(monkeypatch):
     assert final["phase"] == "verify"
     assert final["code"] == "unverified"
     assert final["code_repositories"] == []
+
+
+# --- connect resolves the installation id; status combines the re-check -----
+
+def test_connect_resolves_installation_id_after_the_fallback(monkeypatch):
+    """The accounts-only fallback polls blind; after verify, connect looks
+    the installation id up itself when the list has become readable, so its
+    final object needs no follow-up command."""
+    gs.time.monotonic = lambda: 0.0
+    gs.time.sleep = lambda seconds: None
+    reads = {"installations": 0, "resolve": 0}
+
+    def installations(*a, **k):
+        reads["installations"] += 1
+        if reads["installations"] == 1:  # the baseline read, still poisoned
+            raise stale_error()
+        # The resolve read after verify: readable again.
+        reads["resolve"] += 1
+        return {13572468: {"name": "acme", "status": "LINKED_TO_THIS_ORG",
+                           "suspended_at": None}}
+
+    accounts = iter([[], [], [{"id": "7", "account_name": "acme",
+                                "repository_count": 1}]]),
+    monkeypatch.setattr(gs, "fetch_accounts", lambda *a, **k: next(accounts[0]))
+    monkeypatch.setattr(gs, "fetch_installations", installations)
+    monkeypatch.setattr(gs, "minted_install_url",
+                        lambda *a, **k: "https://github.com/apps/x/installations/new")
+    monkeypatch.setattr(gs, "link_installation", lambda *a, **k: None)
+    monkeypatch.setattr(gs, "webbrowser",
+                        type("B", (), {"open": staticmethod(lambda url: True)}))
+    monkeypatch.setattr(gs, "verify_account", lambda *a, **k: {
+        "sync_status": "done", "source_code_integration": True,
+        "code_repositories": ["repo"], "code_repository_count": 1,
+        "pr_comment_repositories": ["repo"], "pr_comment_repository_count": 1,
+        "verified": True})
+    import io, contextlib
+    out = io.StringIO()
+    args = argparse.Namespace(site="datadoghq.com", pup="pup", org=None,
+                              open=False, app_slug=None, continue_setup=True,
+                              interval=1.0, timeout=10.0, verify_timeout=10.0)
+    with contextlib.redirect_stdout(out):
+        code = gs.cmd_connect(args)
+    assert code == 0
+    final = parse_json_stream(out.getvalue())[-1]
+    assert final["ok"] is True
+    assert final["installation_id"] == 13572468
+    assert reads["resolve"] == 1
+
+
+def status_args(**overrides):
+    base = dict(site="datadoghq.com", pup="pup", org=None, account=None,
+                interval=1.0, verify_timeout=10.0)
+    base.update(overrides)
+    return argparse.Namespace(**base)
+
+
+def test_status_combines_accounts_installations_and_verify(monkeypatch):
+    gs.time.monotonic = lambda: 0.0
+    gs.time.sleep = lambda seconds: None
+    monkeypatch.setattr(gs, "fetch_accounts", lambda *a, **k: [
+        {"id": "7", "account_name": "acme", "repository_count": 1}])
+    monkeypatch.setattr(gs, "fetch_installations", lambda *a, **k: (
+        _ for _ in ()).throw(stale_error()))
+    monkeypatch.setattr(gs, "verify_account", lambda *a, **k: {
+        "sync_status": "done", "source_code_integration": True,
+        "code_repositories": ["repo"], "code_repository_count": 1,
+        "pr_comment_repositories": ["repo"], "pr_comment_repository_count": 1,
+        "verified": True})
+    import io, contextlib
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = gs.cmd_status(status_args())
+    payload = json.loads(out.getvalue())
+    assert code == 0
+    assert payload["accounts"][0]["account_name"] == "acme"
+    assert payload["broken_installation"]["installation_id"] == 13572468
+    assert payload["account"] == "acme"
+    assert payload["verified"] is True
+
+
+def test_status_with_several_accounts_lists_without_verifying(monkeypatch):
+    monkeypatch.setattr(gs, "fetch_accounts", lambda *a, **k: [
+        {"id": "1", "account_name": "acme", "repository_count": 1},
+        {"id": "2", "account_name": "other", "repository_count": 2}])
+    monkeypatch.setattr(gs, "fetch_installations", lambda *a, **k: {})
+    import io, contextlib
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = gs.cmd_status(status_args())
+    payload = json.loads(out.getvalue())
+    assert code == 0
+    assert "account" not in payload
+    assert "verified" not in payload
+    assert len(payload["accounts"]) == 2
+
+
+def test_status_with_no_accounts_reports_it(monkeypatch):
+    monkeypatch.setattr(gs, "fetch_accounts", lambda *a, **k: [])
+    monkeypatch.setattr(gs, "fetch_installations", lambda *a, **k: {})
+    import io, contextlib
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = gs.cmd_status(status_args())
+    payload = json.loads(out.getvalue())
+    assert code == 2
+    assert "no GitHub account is connected" in payload["error"]

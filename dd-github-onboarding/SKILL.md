@@ -2,7 +2,7 @@
 name: dd-github-onboarding
 description: Connect GitHub to Datadog through the Datadog GitHub App so Datadog can show source code in stack traces and comment on pull requests. Checks whether a GitHub account is already connected first; the user installs the app on the GitHub organization or account they choose, and the skill verifies what the connection unlocked. Optionally also adds a `service.datadog.yaml` to a repository so its services appear in Datadog's Software Catalog. Use when the user wants to connect or configure the Datadog GitHub integration, code snippets in stack traces, or Datadog feedback on pull requests. Not for GitHub Copilot usage metrics (use dd-github-copilot-onboarding) or GitHub billing and costs in Cloud Cost Management (use dd-github-costs-onboarding).
 metadata:
-  version: "2.0.0"
+  version: "2.1.0"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,github,integration,source-code,pull-requests
@@ -145,14 +145,17 @@ python3 -I -B <skill>/scripts/github_setup.py connect --open
     otherwise the installation is `NOT_LINKED_MISSING_PERMISSIONS` and
     cannot land — say so plainly rather than retrying.
 
-**Exit 0** → the final object is the verified summary: `installation_id`,
-`github_account_name`, `sync_status`, `source_code_integration`,
-`code_repositories` / `code_repository_count`,
-`pr_comment_repositories` / `pr_comment_repository_count` (up to 10 names
-each, full totals alongside). Go to the demo offer. `installation_id:
-null` means the installations list was unreadable (`broken_installation`)
-and the connect was detected through the connected-accounts list — same
-outcome.
+**Exit 0** → the final object is the complete, verified summary:
+`installation_id`, `github_account_name`, `sync_status`,
+`source_code_integration`, `code_repositories` /
+`code_repository_count`, `pr_comment_repositories` /
+`pr_comment_repository_count` (up to 10 names each, full totals
+alongside). **It needs nothing after it: do not run any other command —
+not `accounts`, not `verify`, nothing — go straight to the demo offer or
+the final message.** `installation_id: null` means the installations
+list was unreadable (`broken_installation`) and the connect was detected
+through the connected-accounts list — same outcome; the account is the
+identifier.
 
 **Exit 2** → the final object is an error envelope:
 `{ok: false, phase, code, error}`. **The envelope is the complete answer —
@@ -170,13 +173,13 @@ on `code`:
 - **`unauthenticated`** → the user runs `pup auth login`, then re-run.
 - **`poll_timeout`** → re-check the caveats above (the install landed on
   a GitHub org the user owns; the URL expired). If the install completed
-  before the poll started, run `accounts`: a connect that landed anyway
+  before the poll started, run `status`: a connect that landed anyway
   shows there, and `link <installation_id>` finishes it by hand.
   Otherwise re-run `connect`.
 - **`choose_installation`** → several installations became linkable at
   once; pick one with the user and run `link <installation_id>`.
 - **`broken_installation`** → the envelope carries the record (with
-  `poll_timeout`): relay the cleanup, and check `accounts` for a connect
+  `poll_timeout`): relay the cleanup, and check `status` for a connect
   that landed anyway.
 - **`unverified`** (phase `verify`) → the connect landed (`connected:
   true`, `github_account_name` is connected) but nothing is readable
@@ -186,17 +189,19 @@ on `code`:
   install screen (or the account has none): tell the user to configure
   the installation on GitHub (Settings → Applications → Datadog →
   Configure, choose repositories), then re-run
-  `verify --account <name> --json`. `sync_status: running` → re-run
-  `verify` in a few minutes.
+  `status --account <name>`. `sync_status: running` → re-run
+  `status` in a few minutes.
 - **`api`** → relay `error`; one retry after a minute is reasonable, then
   report.
 
 ### Edge flows
 
 The granular subcommands stay for the cases `connect` does not cover:
-`accounts` (re-check state by hand), `link` / `unlink` (by installation
+`status` (re-check the full state — accounts, installations, and what the
+account unlocked — in **one** call; prefer it over running `accounts` and
+`verify` as two separate commands), `link` / `unlink` (by installation
 id), `authorize` (mint a URL alone), `wait` (a poll alone), `verify`
-(re-check after an `unverified`). Prefix each with
+(a bare re-check). Prefix each with
 `python3 -I -B <skill>/scripts/github_setup.py`.
 
 ### Uninstall (when asked)

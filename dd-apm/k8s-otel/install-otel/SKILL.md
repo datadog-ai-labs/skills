@@ -1,8 +1,8 @@
 ---
 name: install-otel
-description: Install DDOT (Datadog OpenTelemetry) on a Kubernetes cluster that runs neither an OpenTelemetry Collector, the OpenTelemetry Operator, nor a Datadog Agent - the OpenTelemetry Operator, the DDOT Collector, DDOT SDK injection, and a Datadog Agent for the DDOT SDK add-ons - with the OpenTelemetry Kube Stack DDOT installer. Only use when the dd-apm router or adapt-otel selected the install path.
+description: Install DDOT (Datadog OpenTelemetry) on a Kubernetes cluster that runs neither an OpenTelemetry Collector, the OpenTelemetry Operator, nor a Datadog Agent - the OpenTelemetry Operator, the DDOT Collector, DDOT SDK injection, and a Datadog Agent for the DDOT SDK add-ons - with the OpenTelemetry Kube Stack DDOT installer. Only use when the dd-apm router, adapt-otel, or a dd-orchestrator plan selected the install path; on a cluster with an existing setup, it installs nothing and hands over to adapt-otel.
 metadata:
-  version: "1.0.3"
+  version: "1.0.4"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,apm,kubernetes,opentelemetry,otel,ddot,install,opentelemetry-operator
@@ -14,7 +14,7 @@ metadata:
 
 > **Before doing anything else:** Fully resolve all variables in `## Context to resolve before acting`. Do not begin Step 1 until every variable has a concrete value.
 
-> **Silent failure risk:** the installer stops when it finds an OpenTelemetry Operator or a Datadog Operator that it didn't install. Don't work around it by deleting the existing operator: that cluster has an existing setup, so use `adapt-otel` instead.
+> **Silent failure risk:** the installer stops when it finds an OpenTelemetry Operator or a Datadog Operator that it didn't install. Don't work around it by deleting the existing operator: that cluster has an existing setup, so install nothing and hand over to `adapt-otel` (Prerequisites).
 
 This path installs Datadog's recommended OpenTelemetry setup. DDOT SDKs are in Preview, the DDOT Collector deployed by the OpenTelemetry Operator is in Public Preview, and the optional DDOT Full Host Profiler is in Limited Availability (LA). Tell the user these statuses in the confirmation of Step 1.
 
@@ -27,6 +27,8 @@ Invoke this skill when:
 Do NOT invoke this skill if:
 - The cluster already runs an OpenTelemetry Collector, the OpenTelemetry Operator, a Datadog Agent, or a Datadog Operator: use `adapt-otel`, which adapts them instead of reinstalling, and deploys the OpenTelemetry Collector that C-14 chooses when only a Datadog Agent or a Datadog Operator exists
 - The user wants Datadog-native APM with Single Step Instrumentation (SSI): use `k8s-ssi`
+
+A plan, such as a `dd-orchestrator` plan, can run this skill before `adapt-otel` without knowing what the cluster runs, as the SSI plan runs `k8s-ssi/agent-install`, which skips an installed Datadog Agent. On a cluster with an existing setup, the Prerequisites find it, and the skill exits successfully without installing anything.
 
 ---
 
@@ -87,7 +89,7 @@ kubectl get crd | grep -E 'opentelemetry.io|datadoghq.com'
 kubectl auth can-i create customresourcedefinitions && kubectl auth can-i create clusterroles
 ```
 
-ERROR: an OpenTelemetry or Datadog resource or CRD exists — stop, and read `.claude/skills/dd-apm/k8s-otel/adapt-otel/SKILL.md`.
+If an OpenTelemetry or Datadog resource or CRD exists — the cluster has an existing setup: install nothing, and skip to `## Done` (existing setup). This isn't a failure: `adapt-otel` adapts the existing components, and deploys the OpenTelemetry Collector that C-14 chooses when only a Datadog Agent or a Datadog Operator exists. Don't delete or reinstall any component.
 ERROR: `kubectl auth can-i` answers `no` — the installation needs cluster-admin permissions. Ask the user to run it with an account that has them, or to hand it to the cluster's owner.
 
 ---
@@ -173,7 +175,7 @@ An installation made earlier with another release of the installer can run older
 
 **`gitops`** — don't run the script: the next sync could revert or conflict with it. Read `## Install without the \`install\` script` of `INSTALL.md`, write the same installation into the repository that owns the cluster components, with `eventCollection.collectKubernetesEvents: true` in its `DatadogAgent`, as the reference does, with the API key referenced from a Secret that the repository's secret mechanism creates, and deliver it through that repository's review and sync. When another team owns that repository, report the installation as `blocked` for that owner, with the changes needed.
 
-ERROR: the script stops on a conflict check — read its message. An existing operator means an existing setup: use `adapt-otel`.
+If the script stops on a conflict check, read its message. An existing operator means an existing setup: skip Step 4, and exit as in `## Done` (existing setup), with what the message says the script did before it stopped. Any other conflict is an error: report its message.
 
 ---
 
@@ -220,7 +222,9 @@ ERROR: pods in `CrashLoopBackOff` or `Pending` — `kubectl describe pod` and `k
 
 ## Done
 
-Exit when ALL of the following are true:
+**Existing setup:** exit successfully when the Prerequisites found an OpenTelemetry or Datadog resource or CRD, or the script stopped on an existing operator (Step 3). Report `existing setup, nothing installed`, with the components found (the resource types, CRDs, and namespaces from the Prerequisites), and ask the user whether to proceed to `.claude/skills/dd-apm/k8s-otel/adapt-otel/SKILL.md`, which adapts them. If they decline, tell them that nothing was changed on the cluster.
+
+**Installation:** otherwise, exit when ALL of the following are true:
 - [ ] The user approved the installation (Step 1)
 - [ ] The installation was applied by the script, or delivered or reported as `blocked` for the owner of the GitOps repository (Step 3)
 - [ ] The OpenTelemetry Collectors, the OpenTelemetry Operator, the Datadog Operator, and the Datadog Agent are running (Step 4)

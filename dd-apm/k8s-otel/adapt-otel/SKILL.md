@@ -1,8 +1,8 @@
 ---
 name: adapt-otel
-description: Adapt an existing Kubernetes setup to DDOT (Datadog OpenTelemetry) - applications with no instrumentation, upstream OpenTelemetry SDKs, Datadog SDKs, or a mix, and existing OpenTelemetry Collectors, OpenTelemetry Operator, or Datadog Agent - by inventorying it read-only, auditing it against the rules of Datadog's guide for coding agents, and preparing the changes in Git. Keeps the OpenTelemetry instrumentation in place. Only use when the dd-apm router selected the OpenTelemetry on Kubernetes path.
+description: Adapt an existing Kubernetes setup to DDOT (Datadog OpenTelemetry) - applications with no instrumentation, upstream OpenTelemetry SDKs, Datadog SDKs, or a mix, and existing OpenTelemetry Collectors, OpenTelemetry Operator, or Datadog Agent - by inventorying it read-only, auditing it against the rules of Datadog's guide for coding agents, and preparing the changes in Git. Keeps the OpenTelemetry instrumentation in place. Only use when the dd-apm router or a dd-orchestrator plan selected the OpenTelemetry on Kubernetes path.
 metadata:
-  version: "1.2.2"
+  version: "1.2.3"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,apm,kubernetes,opentelemetry,otel,ddot,migration,opentelemetry-operator,opentelemetry-collector
@@ -190,7 +190,7 @@ Starting point: `none`, `upstream OpenTelemetry`, `Datadog SDK`, or `mixed` (fro
 | Component | Found where | Version | Owner |
 |---|---|---|---|
 
-If the cluster has no OpenTelemetry Collector, no OpenTelemetry Operator, and no Datadog Agent, and the user wants them installed: read `.claude/skills/dd-apm/k8s-otel/install-otel/SKILL.md`, then come back to Step 2 for the applications. When the cluster already runs a Datadog Agent and needs an OpenTelemetry Collector, `install-otel` refuses it: this skill deploys the OpenTelemetry Collector that C-14 chooses (Step 3, `Deploy the receiver of C-14`).
+If the cluster has no OpenTelemetry Collector, no OpenTelemetry Operator, and no Datadog Agent, and the user wants them installed: read `.claude/skills/dd-apm/k8s-otel/install-otel/SKILL.md`, then come back to Step 2 for the applications. When the cluster already runs a Datadog Agent and needs an OpenTelemetry Collector, `install-otel` installs nothing (existing setup): this skill deploys the OpenTelemetry Collector that C-14 chooses (Step 3, `Deploy the receiver of C-14`).
 
 ---
 

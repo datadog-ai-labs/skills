@@ -2,7 +2,7 @@
 name: dd-github-onboarding
 description: Connect GitHub to Datadog through the Datadog GitHub App so Datadog can show source code in stack traces and comment on pull requests. Checks whether a GitHub account is already connected first; the user installs the app on the GitHub organization or account they choose, and the skill verifies what the connection unlocked. Optionally also adds a `service.datadog.yaml` to a repository so its services appear in Datadog's Software Catalog. Use when the user wants to connect or configure the Datadog GitHub integration, code snippets in stack traces, or Datadog feedback on pull requests. Not for GitHub Copilot usage metrics (use dd-github-copilot-onboarding) or GitHub billing and costs in Cloud Cost Management (use dd-github-costs-onboarding).
 metadata:
-  version: "2.1.0"
+  version: "2.2.0"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,github,integration,source-code,pull-requests
@@ -155,7 +155,11 @@ not `accounts`, not `verify`, nothing — go straight to the demo offer or
 the final message.** `installation_id: null` means the installations
 list was unreadable (`broken_installation`) and the connect was detected
 through the connected-accounts list — same outcome; the account is the
-identifier.
+identifier. A healthy connection with `code_repository_count: 0` is also
+a success — the org has no readable repositories yet, which is a fact
+about its content, not the setup: relay the `note` (pick repositories on
+the installation) in the final message, and report the integration as
+connected.
 
 **Exit 2** → the final object is an error envelope:
 `{ok: false, phase, code, error}`. **The envelope is the complete answer —
@@ -182,15 +186,14 @@ on `code`:
   `poll_timeout`): relay the cleanup, and check `status` for a connect
   that landed anyway.
 - **`unverified`** (phase `verify`) → the connect landed (`connected:
-  true`, `github_account_name` is connected) but nothing is readable
-  yet. Say exactly that — connected, and which check came up short — and
-  give the next step; do not call it a failure to set up. Empty
-  `code_repositories` means no repositories were picked on GitHub's
-  install screen (or the account has none): tell the user to configure
-  the installation on GitHub (Settings → Applications → Datadog →
-  Configure, choose repositories), then re-run
-  `status --account <name>`. `sync_status: running` → re-run
-  `status` in a few minutes.
+  true`) but is not healthy: the repository sync never finished
+  (`sync_status: running` → re-run `status` in a few minutes) or
+  Datadog cannot read the account's code (`source_code_integration:
+  false` → the token or installation permissions are the problem; the
+  install may need redoing on an org the user owns). Say exactly which
+  check came up short and give that next step. An empty
+  `code_repositories` on an otherwise-healthy connection is NOT this
+  case — see the note under exit 0.
 - **`api`** → relay `error`; one retry after a minute is reasonable, then
   report.
 
@@ -277,9 +280,13 @@ why.
 Only after `connect` exits 0 (never celebrate after a failure), built only from
 its final object, in this order:
 
-1. 🎉 GitHub is connected: `<account>` — Datadog can show code from
-   `<n>` repositories (`<first names>`) in stack traces, and comment on pull
-   requests in `<m>` (mention PR comments only for `pr_comment_repositories`).
+1. 🎉 GitHub is connected: `<account>`. With readable repositories,
+   name the counts: code from `<n>` repositories (`<first names>`) in
+   stack traces, and pull request comments in `<m>` (mention PR comments
+   only for `pr_comment_repositories`). With `code_repository_count: 0`,
+   say the connection is live and code snippets and PR comments start
+   once repositories are readable, with the `note`'s route for picking
+   some.
 2. Only if the demo ran: Software Catalog: `<service_name>` — `link`,
    `entity.github_url` (or the open `pr_url` if not merged yet).
 3. What else it unlocks, in a sentence or two: **code in context** (code

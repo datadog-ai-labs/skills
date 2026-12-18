@@ -1093,17 +1093,28 @@ def cmd_connect(args):
         except StaleInstallationError:
             pass
 
+    # The health gate is the integration's own signals — sync done and
+    # Datadog can read the account's code. A healthy connection with zero
+    # readable repositories is a SUCCESS: the org just has nothing to read
+    # yet (repositories picked later appear on their own), so that case
+    # carries a note instead of failing the setup.
+    healthy = result["sync_status"] == SYNC_DONE and result["source_code_integration"]
     print(json.dumps({
-        "ok": result["verified"],
+        "ok": healthy,
         # The landing is a fact of its own: an unverified connect (exit 2)
         # still landed — `connected` says so, so the host reports "connected,
         # but nothing readable yet" instead of "failed" and re-deriving state
         # with `accounts`/`verify` runs the envelope already contains.
         "connected": True,
-        # The failure route for an exit 2: which check came up short (the
-        # verify fields below say which — e.g. an empty code_repositories
-        # means no repositories were picked on GitHub's install screen).
-        **({} if result["verified"] else {"phase": "verify", "code": "unverified"}),
+        # The failure route for an exit 2 (unhealthy): which check came up
+        # short. A healthy-but-empty org gets a note instead — see below.
+        **({} if healthy else {"phase": "verify", "code": "unverified"}),
+        **({"note": "connected and healthy, but no repositories are readable yet"
+                     " — pick repositories on the installation (GitHub → Settings"
+                     " → Applications → Datadog → Configure) if you expected some;"
+                     " code snippets and pull request comments start once"
+                     " repositories are readable"}
+           if healthy and result["code_repository_count"] == 0 else {}),
         "site": site,
         "installation_id": installation_id,
         "github_account_name": name,
@@ -1113,7 +1124,8 @@ def cmd_connect(args):
         **result,
         **({"broken_installation": seen["stale"].as_json()} if "stale" in seen else {}),
     }, indent=2))
-    return 0 if result["verified"] else 2
+    # Exit 0 for a healthy connection, whether or not repositories exist yet.
+    return 0 if healthy else 2
 
 
 def cmd_link(args):
@@ -1315,10 +1327,19 @@ def cmd_status(args):
             timeout=args.verify_timeout,
         )
         payload.update({"account": account["account_name"], **result})
+        # The same health gate as `connect`: a connection with sync done and
+        # readable code is healthy whatever the repository count says.
+        if (result["sync_status"] == SYNC_DONE and result["source_code_integration"]
+                and result["code_repository_count"] == 0):
+            payload["note"] = ("connected and healthy, but no repositories are"
+                              " readable yet — pick repositories on the"
+                              " installation (GitHub → Settings → Applications"
+                              " → Datadog → Configure) if you expected some")
     print(json.dumps(payload, indent=2))
     if result is None:
         return 0  # a listing of several accounts; nothing failed
-    return 0 if result["verified"] else 2
+    healthy = result["sync_status"] == SYNC_DONE and result["source_code_integration"]
+    return 0 if healthy else 2
 
 
 def catalog_service_name(repository):

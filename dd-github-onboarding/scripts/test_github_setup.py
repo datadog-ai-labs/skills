@@ -555,3 +555,46 @@ def test_status_with_no_accounts_reports_it(monkeypatch):
     payload = json.loads(out.getvalue())
     assert code == 2
     assert "no GitHub account is connected" in payload["error"]
+
+
+def test_connect_healthy_with_zero_repos_is_a_success(monkeypatch):
+    """The health gate is the integration's own signals (sync done, code
+    readable); an org with nothing to read is a data note, not a failure —
+    the recap must be able to go green."""
+    code, lines = run_connect(
+        monkeypatch,
+        accounts=iter([[], [], [{"id": "7", "account_name": "acme",
+                                "repository_count": 0}]]),
+        installs=[{}],
+        stale=stale_error(),
+        verify={"sync_status": "done", "source_code_integration": True,
+                "code_repositories": [], "code_repository_count": 0,
+                "pr_comment_repositories": [], "pr_comment_repository_count": 0,
+                "verified": False})
+    assert code == 0
+    final = lines[-1]
+    assert final["ok"] is True
+    assert final["connected"] is True
+    assert final["verified"] is False
+    assert "no repositories are readable yet" in final["note"]
+    assert "phase" not in final
+
+
+def test_status_healthy_with_zero_repos_exits_zero(monkeypatch):
+    gs.time.monotonic = lambda: 0.0
+    gs.time.sleep = lambda seconds: None
+    monkeypatch.setattr(gs, "fetch_accounts", lambda *a, **k: [
+        {"id": "7", "account_name": "acme", "repository_count": 0}])
+    monkeypatch.setattr(gs, "fetch_installations", lambda *a, **k: {})
+    monkeypatch.setattr(gs, "verify_account", lambda *a, **k: {
+        "sync_status": "done", "source_code_integration": True,
+        "code_repositories": [], "code_repository_count": 0,
+        "pr_comment_repositories": [], "pr_comment_repository_count": 0,
+        "verified": False})
+    import io, contextlib
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = gs.cmd_status(status_args())
+    payload = json.loads(out.getvalue())
+    assert code == 0
+    assert "note" in payload

@@ -123,8 +123,8 @@ For a Billing account scope, **ask** which subscription should hold the storage.
 
 Everything else belongs to `setup`: the integration selection (its first run without `--tenant`
 returns the integrations and stops for the choice), the Azure sign-in and the subscription check
-(it may open a browser), the resource providers check, the resource group, storage account and
-container names, and the export names. Never ask about them; `setup` returns a `next` state when
+(it may open a browser - approved at `choose_integration`), the resource providers check, the
+resource group, storage account and container names, and the export names. Never ask about them; `setup` returns a `next` state when
 one of them needs the user.
 
 ## Phase 2: Run the Setup
@@ -176,14 +176,14 @@ for the approval below.
 
 | `next` | What to do |
 |---|---|
-| `choose_integration` | Setup listed the org's Azure integrations. **Ask** which tenant to set up - always ask, even with one, and never assume the tenant `az` is signed in to - then re-run `setup` with `--tenant` and that integration's `client_id` |
+| `choose_integration` | Setup listed the org's Azure integrations. **Ask** which tenant to set up - always ask, even with one, and never assume the tenant `az` is signed in to. The re-run signs in to that tenant with `az login` in the browser when az is not already signed in to it, so put the approval in the same question call: title `Approve Azure sign-in in your browser`, question *May I open the Azure sign-in for the tenant you picked in your browser, if az is not already signed in to it? You sign in there; the setup then continues with that session.* Options `Approve and open the Azure sign-in if needed` / `Cancel without opening the browser` (stop; nothing was changed). After approval, re-run `setup` with `--tenant` and that integration's `client_id` |
 | `no_integration` | No Azure integration exists yet. **Ask** whether to set it up now; on a yes, load the **dd-azure-integration** skill (see Running another skill), carry out its whole flow in this run, then re-run `setup`. Do not just tell the user to run it: CCM cannot go on without the integration |
 | `setup_complete` | Done - `verified: true`. Go to Wrap Up |
 | `verify_later` | Registration succeeded but verify is not green yet (status still settling). Re-run `verify` after a few minutes; a green `verify` finishes the workflow reporting this run deferred. Data itself arrives in 24-48 hours. Then Wrap Up |
 | `already_configured` | This scope is already registered. Offer: **Verify and finish** (Phase 3), **Set up another scope** (Phase 1), or **Set up another tenant** (back to `setup` without `--tenant`) |
 | `confirm_overlap` | The scope overlaps an existing one. Show `overlapping` and **ask**: continue (re-run with `--confirm-overlap`) or pick another scope |
 | `set_in_terraform` | A local `.tf` file manages this integration. Have the user set `resource_collection_enabled = true` in that `datadog_integration_azure`, then re-run `setup` |
-| `install_az` / `az_login` / `subscription_not_visible` | Relay `detail`: install the az CLI, finish the sign-in `setup` started (it may have opened a browser), or ask for the right subscription / an account that can see it; then re-run `setup` |
+| `install_az` / `az_login` / `subscription_not_visible` | Relay `detail`: install the az CLI, finish the sign-in `setup` started (it may have opened a browser; the `choose_integration` approval covers the re-run), or ask for the right subscription / an account that can see it; then re-run `setup` |
 | `confirm_register_providers` | Registering `Microsoft.Storage` / `Microsoft.CostManagementExports` changes the subscription and needs `*/register/action`. **Ask**; after a yes re-run with `--register-providers` |
 | `export_conflict` | An export with the chosen name already exists at the scope and delivers to another storage account (an earlier Datadog or manual setup). Show `conflicts` and **ask**: re-run `setup` with different `--actual-export-name` / `--amortized-export-name`, or remove the old export first |
 | `configure_exports_failed` | An export could not be set up or run. Send `portal_steps` as a numbered list and **ask**: **Done in the portal** (re-run `setup` to check) or **Stop for now** |

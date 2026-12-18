@@ -83,13 +83,13 @@ secret is displayed only once by CoreWeave.
 
      > May I run the interactive setup? It will:
      >
-     > - Open the CoreWeave token page.
+     > - Open the CoreWeave console's Tokens page in your browser, where you create a Token Secret.
      > - Ask you to paste the token into a hidden terminal prompt.
      > - Register the named Datadog integration account, collecting <metrics and logs|metrics|logs>.
      > - Verify the account.
      >
      > The token is never visible to the agent, and will not be printed, passed as a command argument, stored in a file, or returned in output.
-   - **Approve option:** `Approve and open the secure token prompt`
+   - **Approve option:** `Approve and open the CoreWeave Tokens page`
    - **Cancel option:** `Cancel without making changes`
 
    Never ask the user to paste a CoreWeave token into chat, and never pass it

@@ -163,7 +163,16 @@ python3 -I -B <skill>/scripts/aws_ccm.py existing-config --site <site> \
 ### AWS credentials
 
 Run `aws-setup.sh` directly (not through `aws_ccm.py`): it may open a browser sign-in the user needs
-to see.
+to see. It opens one only when no credentials verify, so first run
+`aws sts get-caller-identity --query Account --output text` (with `--profile <NAME>` if the user named
+one). If it prints the account, run the script without asking. Otherwise **ask for approval** once:
+
+- **Title:** `Approve AWS sign-in in your browser`
+- **Question:** *May I open the AWS sign-in page in your browser? It will: open the `aws login` page,
+  where you sign in to account <aws_account_id>; then save and check those credentials for this
+  setup. Nothing in AWS or Datadog changes.*
+- **Approve option:** `Approve and open the AWS sign-in` - **Cancel option:**
+  `Cancel without opening the browser` (stop here; nothing was changed).
 
 ```bash
 <skill>/scripts/aws-setup.sh --account <aws_account_id>
@@ -173,7 +182,7 @@ to see.
   `bucket-name`, `render`, `plan` and `apply`.
 - **Any other exit** - stop and relay its output; never continue with unverified credentials.
   - **5** - offer to install or upgrade the AWS CLI.
-  - **6** - run it again once the user has signed in.
+  - **6** - run it again once the user has signed in (the approval above covers the retry).
   - **7** - if the user has a profile for this account, run it again with `--profile <NAME>`;
     otherwise stop.
 
@@ -251,7 +260,7 @@ export is registered, then re-run `setup --report-type legacy --confirmed-no-cur
 | `verify` | Done - the stack is complete and the report is registered; run the verify step below |
 | `preflight` | The keys/site are not settled; run `preflight` (its table decides what happens), then re-run `setup` |
 | `ask_report_type` | The format was not passed; re-run with `--report-type cur2` (the default - see Phase 2). Only fall back to `--report-type legacy` on the user's explicit request or after the Phase 4 `cur2_not_enabled` path |
-| `aws_credentials` | The AWS credentials do not verify for the account; run `scripts/aws-setup.sh --account <id>` and re-run `setup` with the profile it printed |
+| `aws_credentials` | The AWS credentials do not verify for the account; run `scripts/aws-setup.sh --account <id>` as in *AWS credentials* (approval first) and re-run `setup` with the profile it printed |
 | `not_integrated` | The account is not integrated; run the `dd-aws-integration` skill, then re-run `setup` |
 | `access_keys_auth` | The integration uses access keys; the user must migrate it to an IAM role first |
 | `already_configured` | A report is already registered for the account - never add a second one; run `verify` |

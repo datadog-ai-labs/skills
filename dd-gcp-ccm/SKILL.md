@@ -173,7 +173,7 @@ the flag that carries the answer:
 | `already_configured` | The export project already has a cost config - never add a second. Name its dataset, bucket and `status` from `configs`, and **ask**: **CCM is already set up - verify and finish** (Phase 4), **Set up a different project**, or **Stop** |
 | `choose_billing_account` | Several billing accounts are open. **Ask** which one pays for the projects to track (always ask, even with two), rerun with `--billing-account <id>` |
 | `create_billing_account` | No open billing account. Tell the user to create one at `create_page` and link the export project to it, then rerun `setup` |
-| `run_gcp_setup` | The Google sign-in or the BigQuery APIs are missing (`apis` says which). Run `gcp-setup.sh --project <export_project>` (terraform mode's Phase 2 describes it), then rerun `setup` unchanged |
+| `run_gcp_setup` | The Google sign-in or the BigQuery APIs are missing (`apis` says which). Run `gcp-setup.sh --project <export_project>` (terraform mode's Phase 2 describes it and its approval), then rerun `setup` unchanged |
 | `choose_location` | A new dataset needs a location. **Ask**: **US (multi-region, default)**, **EU (multi-region)**, or **a specific region** (free text, such as `us-central1`), rerun with `--location` |
 
 An `error` means stop and relay it. Reruns are idempotent: `created_bucket: false`, a shorter
@@ -250,7 +250,14 @@ project** (default) or **another project** (free text). If it is another project
 `existing-config --project <export_project>` for it too, and handle the result as in Phase 1.
 
 **2. Google sign-in and APIs.** Run `gcp-setup.sh` directly (not through `gcp_ccm.py`): it may open a
-browser.
+browser. **Ask for approval** first (also when `run_gcp_setup` sends you here, or for another project):
+
+- **Title:** `Approve Google sign-in in your browser`
+- **Question:** *May I check your Google sign-in and the BigQuery API for `<export_project>`? It may open
+  in your browser: - the Google sign-in, if gcloud is not signed in; - the BigQuery API page, where you
+  click **Enable**, if the API is off. It then waits for both; nothing in your projects changes.*
+- **Approve option:** `Approve and open what is needed` - **Cancel option:**
+  `Cancel without opening the browser` (stop here; nothing was changed).
 
 ```bash
 <skill>/scripts/gcp-setup.sh --project <export_project>
@@ -274,8 +281,13 @@ python3 -I -B <skill>/scripts/gcp_ccm.py billing-accounts
 
 - **`count` is 1 or more** - **ask** which billing account pays for the projects to track (always
   ask, even with one).
-- **`count` is 0** (`next: "create_billing_account"`) - **tell the user** a page will open where they
-  create a billing account and link the export project to it, then run `billing-accounts --create`.
+- **`count` is 0** (`next: "create_billing_account"`) - **tell the user** they need a billing account
+  linked to the export project, and **ask for approval**: title
+  `Approve opening the billing account page in your browser`, question *May I open Google Cloud's
+  Create billing account page in your browser? It will: open the page where you create a billing
+  account and link `<export_project>` to it; then wait for the new account to appear.* Options
+  `Approve and open the billing page` (run `billing-accounts --create`) / `Don't open it; give me the
+  link` (give `create_page`, run `billing-accounts --create --no-browser`).
   If `created: true`, ask which one as above. If `created: false`, **ask**: **I created it** (run
   `billing-accounts` again), or **My organization already has one I can't see** (free text, the ID).
 - **An `error`** - let the user type the ID from https://console.cloud.google.com/billing.
@@ -325,9 +337,18 @@ cost or Pricing. For example:
 > account. If Detailed usage cost already exports to `datadog_billing_export`, there is nothing to
 > change.
 
-Then open the page - rerun the same `billing-export` command with `--open` - and **ask** before
-continuing: **Detailed usage cost is enabled** or **It already exports to another dataset** (free
-text, `<project>.<dataset>`).
+Then **ask for approval** to open the page:
+
+- **Title:** `Approve opening the billing export page in your browser`
+- **Question:** *May I open the Billing export page for billing account `<billing_account>` in your
+  browser? It will: open the page where you turn on Detailed usage cost as above; then ask you
+  whether it is on - the agent reads nothing from the page.*
+- **Approve option:** `Approve and open the billing export page` (rerun the same `billing-export`
+  command with `--open`) - **Cancel option:** `Don't open it; give me the link` (the link is in step 1;
+  open nothing).
+
+Then **ask** before continuing: **Detailed usage cost is enabled** or **It already exports to another
+dataset** (free text, `<project>.<dataset>`).
 
 - **Enabled** - go to Phase 3.
 - **Another dataset** - use theirs rather than moving it (Google allows one Detailed usage cost

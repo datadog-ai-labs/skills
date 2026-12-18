@@ -1081,6 +1081,11 @@ def cmd_connect(args):
 
     print(json.dumps({
         "ok": result["verified"],
+        # The landing is a fact of its own: an unverified connect (exit 2)
+        # still landed — `connected` says so, so the host reports "connected,
+        # but nothing readable yet" instead of "failed" and re-deriving state
+        # with `accounts`/`verify` runs the envelope already contains.
+        "connected": True,
         # The failure route for an exit 2: which check came up short (the
         # verify fields below say which — e.g. an empty code_repositories
         # means no repositories were picked on GitHub's install screen).

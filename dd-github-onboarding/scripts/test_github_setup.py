@@ -445,6 +445,7 @@ def test_connect_reports_an_unverified_result_with_the_detail(monkeypatch):
     assert code == 2
     final = lines[-1]
     assert final["ok"] is False
+    assert final["connected"] is True
     assert final["phase"] == "verify"
     assert final["code"] == "unverified"
     assert final["code_repositories"] == []

@@ -155,8 +155,13 @@ and the connect was detected through the connected-accounts list — same
 outcome.
 
 **Exit 2** → the final object is an error envelope:
-`{ok: false, phase, code, error}`. Relay `error` verbatim — it already
-carries the route — and act on `code`:
+`{ok: false, phase, code, error}`. **The envelope is the complete answer —
+it already contains the connect state and the verify result. Do not re-run
+`accounts` or `verify` (or any other command) to diagnose it; relay the
+envelope and act on `code`.** `connected: true` on an envelope means the
+connect landed and only verification came up short — report that, not
+"failed". Relay `error` verbatim — it already carries the route — and act
+on `code`:
 
 - **`existing_accounts`** (phase `authorize`) → ask stop-or-continue as in
   preflight; re-run with `--continue` on a continue.
@@ -173,10 +178,16 @@ carries the route — and act on `code`:
 - **`broken_installation`** → the envelope carries the record (with
   `poll_timeout`): relay the cleanup, and check `accounts` for a connect
   that landed anyway.
-- **`unverified`** (phase `verify`) → say which check failed: empty
-  `code_repositories` usually means no repositories were picked on
-  GitHub's install screen; `sync_status: running` → re-run
-  `verify --account <name> --json` in a few minutes.
+- **`unverified`** (phase `verify`) → the connect landed (`connected:
+  true`, `github_account_name` is connected) but nothing is readable
+  yet. Say exactly that — connected, and which check came up short — and
+  give the next step; do not call it a failure to set up. Empty
+  `code_repositories` means no repositories were picked on GitHub's
+  install screen (or the account has none): tell the user to configure
+  the installation on GitHub (Settings → Applications → Datadog →
+  Configure, choose repositories), then re-run
+  `verify --account <name> --json`. `sync_status: running` → re-run
+  `verify` in a few minutes.
 - **`api`** → relay `error`; one retry after a minute is reasonable, then
   report.
 

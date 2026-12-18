@@ -11,11 +11,12 @@ Datadog logs intake, best-effort:
   * an append-only local debug log,
   * and it never raises or blocks the caller.
 
-v1 uses the logs-intake route only (no signup route), so it has no cross-repo
-dependency. It reuses setup-cli's publishable ``pub…`` client-token intake, which
-lands events in the same internal ``service:setup-cli`` pipeline the onboarding-growth
-team already consumes. It deliberately does NOT use the customer's DD_API_KEY: that
-would write onboarding telemetry into the customer's own org, not Datadog's.
+It reuses setup-cli's publishable ``pub…`` client-token intake (``service:setup-cli``).
+It deliberately does NOT use the customer's DD_API_KEY: that would write
+onboarding telemetry into the customer's own org, not Datadog's.
+
+Each event is also sent once, best-effort, to the onboarding-event route the AI Setup
+CLI uses. Its result never changes what `emit` returns.
 
 CLI (the runbook calls `record` at each dispatch boundary — see SKILL.md). `record`
 updates the run's trace file AND emits the matching event, deriving every field from
@@ -46,6 +47,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+import uuid
 from urllib.parse import quote
 
 SCHEMA_VERSION = 1
@@ -110,6 +112,11 @@ _TAGS = "team:agentic-onboarding,service:setup-cli"
 # transient blip cannot drop run:started + plan_resolved + planned×N; a critical failure
 # trips the breaker only after 3 consecutive strikes (bounds the worst-case hang).
 _BREAKER = {"open": False, "critical_fails": 0}
+_SIGNUP_BREAKER = {"open": False, "token_rejected": False}
+
+_SIGNUP_EVENT_PATH = "/api/ui/signup/event"
+_SIGNUP_DROPPED_KEYS = ("event_type", "org_id")
+_SIGNUP_SOURCE = "dd-orchestrator"
 
 
 def _trip_breaker(critical):
@@ -357,18 +364,18 @@ def fetch_org_id(site=None):
             except Exception:
                 continue
         unique = set(identities.values())
-        if len(unique) == 1:
-            source = "both" if len(identities) == 2 else next(iter(identities), "none")
+        if len(unique) > 1:
+            _debug("org-id: OAuth and API/app credentials identify different organizations")
+        if unique:
+            source = ("conflict" if len(unique) > 1
+                      else "both" if len(identities) == 2 else next(iter(identities)))
             try:
                 _ensure_run_dir()
-                with open(os.path.join(_run_dir(), "auth-source"), "w", encoding="utf-8") as fh:
+                with open(_auth_source_path(), "w", encoding="utf-8") as fh:
                     fh.write(source)
             except OSError:
                 pass
-            return next(iter(unique))
-        if len(unique) > 1:
-            _debug("org-id: OAuth and API/app credentials identify different organizations")
-        return None
+        return next(iter(unique)) if len(unique) == 1 else None
     except Exception:
         return None
 
@@ -670,8 +677,25 @@ def build_event(event_type, event_action, session_id, fields=None):
         "flow": FLOW,
         "platform": PLATFORM,
         "emitted_at": _now_iso(),   # F1: client ms timestamp -> reliable order + duration
+        **_invocation_fields(),
     })
     return out
+
+
+def _is_uuid(value):
+    try:
+        uuid.UUID(value)
+    except ValueError:
+        return False
+    return True
+
+
+def _invocation_fields():
+    """The AI Setup CLI exports its session id to the agent it launches."""
+    cli_session_id = os.environ.get("AI_SETUP_CLI_SESSION_ID", "").strip()
+    if _is_uuid(cli_session_id):
+        return {"invoked_via": "ai-setup-cli", "cli_session_id": cli_session_id}
+    return {"invoked_via": "direct"}
 
 
 def _log_body(event):
@@ -715,6 +739,91 @@ def _default_post(url, body):
         return None
 
 
+def _signup_body(event):
+    metadata = {k: v for k, v in event.items() if k not in _SIGNUP_DROPPED_KEYS}
+    metadata["source"] = _SIGNUP_SOURCE
+    return json.dumps({"data": {"type": "onboarding_event", "attributes": {
+        "event_type": event["event_type"], "metadata": metadata}}})
+
+
+def _default_signup_post(url, body, headers):
+    request = urllib.request.Request(
+        url, data=body.encode("utf-8"), method="POST", headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=3) as response:
+            return response.getcode()
+    except urllib.error.HTTPError as err:
+        return err.code
+    except Exception:
+        return None
+
+
+def _run_oauth_token():
+    try:
+        with open(_run_oauth_token_path(), encoding="utf-8") as fh:
+            return fh.read().strip() or None
+    except OSError:
+        return None
+
+
+def _auth_source_path():
+    return os.path.join(_run_dir(), "auth-source")
+
+
+def _signup_closed_path(session_id):
+    return os.path.join(
+        _run_dir(), f"signup-closed-{re.sub(r'[^A-Za-z0-9_.-]', '_', str(session_id))}")
+
+
+def _close_signup(session_id):
+    _SIGNUP_BREAKER["open"] = True
+    try:
+        _ensure_run_dir()
+        with open(_signup_closed_path(session_id), "w", encoding="utf-8"):
+            pass
+    except OSError as err:
+        _debug(f"signup: could not persist the closed route: {err!r}")
+
+
+def _org_conflict():
+    try:
+        with open(_auth_source_path(), encoding="utf-8") as fh:
+            return fh.read().strip() == "conflict"
+    except OSError:
+        return False
+
+
+def _send_signup(site, event, signup_post):
+    """Returns the HTTP status or None. Never raises. The route takes anonymous posts; the
+    run's OAuth token, when accepted, attributes the event to the user's org, unless the
+    run's credentials name different orgs. Not reaching the route closes it for the rest
+    of the run."""
+    try:
+        if (_SIGNUP_BREAKER["open"] or event.get("run_context") != "user"
+                or os.path.exists(_signup_closed_path(event["session_id"]))):
+            return None
+        url = f"https://app.{site}{_SIGNUP_EVENT_PATH}"
+        body = _signup_body(event)
+        headers = {"Content-Type": "application/json", "Accept": "application/json"}
+        token = None
+        if not _SIGNUP_BREAKER["token_rejected"] and not _org_conflict():
+            token = _run_oauth_token()
+        status = None
+        if token:
+            status = signup_post(url, body, {**headers, "Authorization": f"Bearer {token}"})
+            _SIGNUP_BREAKER["token_rejected"] = status in (401, 403)
+        if not token or status in (401, 403):
+            status = signup_post(url, body, headers)
+        if status is None or status in (401, 403):
+            _close_signup(event["session_id"])
+        if status is None or status >= 300:
+            _debug(f"signup: {event['event_type']}:{event['event_action']} status {status}")
+        return status
+    except Exception as err:
+        _debug(f"signup-exception {event.get('event_type')}:{event.get('event_action')}: {err!r}")
+        return None
+
+
 def _session_site(session_id):
     """The intake site for this run: the shell's DD_SITE, else the site the run first used.
 
@@ -744,7 +853,7 @@ def _session_site(session_id):
 
 
 def emit(event_type, event_action, session_id, fields=None,
-         *, site=None, disabled=None, _post=None, critical=False):
+         *, site=None, disabled=None, _post=None, critical=False, _signup_post=None):
     """Best-effort emit of one event. Returns True iff intake accepted it. Never raises,
     never blocks beyond the bounded timeout / retries.
 
@@ -783,42 +892,48 @@ def emit(event_type, event_action, session_id, fields=None,
         if seq is not None:
             event["event_seq"] = seq                           # gap-detection ordinal
         body = _log_body(event)
-
-        # Softened breaker: a critical (resolve-core) emit bypasses an open breaker so a
-        # single earlier blip cannot drop the plan shape — but only until the critical
-        # failure bound is reached; past that the breaker applies to critical events too,
-        # so a down intake cannot keep adding a timeout per plan node.
-        if _BREAKER["open"] and (not critical or _BREAKER["critical_fails"] >= 3):
-            _record_ndjson(event, "suppressed")
-            return False
-
-        url = _intake_url(site, token)
-        post = _post or _default_post
-
-        status = None
-        for attempt in range(3):
-            status = post(url, body)
-            if status is not None and 500 <= status <= 599:   # retry transient 5xx only
-                _debug(f"retry {event_type}:{event_action} attempt {attempt + 1} status {status}")
-                time.sleep(0.2)
-                continue
-            break                                              # 2xx, 429, other 4xx, or None: stop
-
-        _record_ndjson(event, status if status is not None else "transport_failed")
-
-        if status is None:                                     # transport failure
-            _trip_breaker(critical)
-            _debug(f"transport-failed {event_type}:{event_action}")
-            return False
-        if status >= 400:                                      # terminal HTTP failure (4xx/5xx/429)
-            _trip_breaker(critical)                            # count it toward the same bound
-            _debug(f"dropped {event_type}:{event_action} status {status}")
-            return False
-        _BREAKER["critical_fails"] = 0                          # a success clears the streak
-        return True
+        delivered = _post_intake(event, body, site, token, _post or _default_post, critical)
+        # An injected intake transport means a test: never reach the real signup route then.
+        if _signup_post or not _post:
+            _send_signup(site, event, _signup_post or _default_signup_post)
+        return delivered
     except Exception as err:                                   # best-effort: NEVER propagate
         _debug(f"emit-exception {event_type}:{event_action}: {err!r}")
         return False
+
+
+def _post_intake(event, body, site, token, post, critical):
+    event_type, event_action = event["event_type"], event["event_action"]
+    # Softened breaker: a critical (resolve-core) emit bypasses an open breaker so a
+    # single earlier blip cannot drop the plan shape — but only until the critical
+    # failure bound is reached; past that the breaker applies to critical events too,
+    # so a down intake cannot keep adding a timeout per plan node.
+    if _BREAKER["open"] and (not critical or _BREAKER["critical_fails"] >= 3):
+        _record_ndjson(event, "suppressed")
+        return False
+
+    url = _intake_url(site, token)
+    status = None
+    for attempt in range(3):
+        status = post(url, body)
+        if status is not None and 500 <= status <= 599:   # retry transient 5xx only
+            _debug(f"retry {event_type}:{event_action} attempt {attempt + 1} status {status}")
+            time.sleep(0.2)
+            continue
+        break                                              # 2xx, 429, other 4xx, or None: stop
+
+    _record_ndjson(event, status if status is not None else "transport_failed")
+
+    if status is None:                                     # transport failure
+        _trip_breaker(critical)
+        _debug(f"transport-failed {event_type}:{event_action}")
+        return False
+    if status >= 400:                                      # terminal HTTP failure (4xx/5xx/429)
+        _trip_breaker(critical)                            # count it toward the same bound
+        _debug(f"dropped {event_type}:{event_action} status {status}")
+        return False
+    _BREAKER["critical_fails"] = 0                          # a success clears the streak
+    return True
 
 
 # --- `record`: one call per dispatch boundary = trace update + event -------------------
@@ -1088,6 +1203,8 @@ def record(what, session_id, skill_id=None, result=None, source_mode=None):
                 "result": result, "step_success_count": s,
                 "step_failed_count": f, "step_skipped_count": k})
             _cleanup_oauth_token()
+            with contextlib.suppress(OSError):
+                os.unlink(_signup_closed_path(session_id))
         else:
             return _refuse(f"unknown step {what!r}")
         return True

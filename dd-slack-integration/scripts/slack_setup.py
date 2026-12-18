@@ -17,8 +17,11 @@ Seven subcommands, one script:
                name(s) and channels (GET /api/v1/integration/slack).
 - `suggest-channels` suggest up to three channels from the connected workspace for
                the user to pick from (optionally matching `--query`); read-only.
-- `add-channel` POST the user-chosen channel to the Slack integration account
+- `add-channel` check that the user-chosen channel exists in the account's Slack
+               workspace, then POST it to the Slack integration account
                (POST /api/v1/integration/slack/configuration/accounts/{account}/channels).
+               Datadog stores any name it is given, so without the check a typo
+               would be "added" and only fail when a notification is sent.
 - `test-notification` POST a Datadog test message to a channel on the configured
                account (POST /api/v2/integration/send-test-notification/slack-{account}-{channel})
                so the user sees the wiring work end to end.
@@ -603,10 +606,31 @@ def cmd_suggest_channels(args):
     return 0
 
 
+def check_channel_exists(pup, site, account, channel, org=None):
+    """Raise unless `channel` ('#name') is a channel of the account's Slack workspace.
+
+    Datadog accepts and lists any channel name it is POSTed, so a name that does not
+    exist would look added and fail only later. Slack channel names are lowercase,
+    so the match ignores case."""
+    workspace = workspace_for_account(fetch_workspaces(pup, site, org), account)
+    names = fetch_channel_names(pup, site, workspace["id"], org)
+    wanted = channel[1:].lower()
+    if any(name.lstrip("#").lower() == wanted for name in names):
+        return workspace
+    raise SlackError(
+        f"{channel} does not exist in Slack workspace {workspace['name']!r}, so it was not "
+        "added. Check the name (`suggest-channels --query <part>` lists close matches). If "
+        "it is a private channel, invite @Datadog to it in Slack first, then rerun; if "
+        "Datadog still cannot see it, rerun with --skip-channel-check"
+    )
+
+
 def cmd_add_channel(args):
     site = resolve_site(args)
     channel = normalize_channel(args.channel)
     account = resolve_account(args.pup, site, args.org, args.account)
+    if not args.skip_channel_check:
+        check_channel_exists(args.pup, site, account, channel, args.org)
 
     path = f"{INTEGRATION_BASE}/configuration/accounts/{quote(account)}/channels"
     proc = pup_api(args.pup, site, "POST", path, fields={"name": channel}, org=args.org)
@@ -730,9 +754,17 @@ def main(argv=None):
     )
     common(suggest)
 
-    add = sub.add_parser("add-channel", help="POST a channel to the Slack integration account")
+    add = sub.add_parser(
+        "add-channel",
+        help="check the channel exists in the workspace, then POST it to the Slack integration account",
+    )
     add.add_argument("channel", help="Slack channel, e.g. '#ops' (a missing '#' is added)")
     add.add_argument("--account", help="Slack account name; default: the single configured one")
+    add.add_argument(
+        "--skip-channel-check", action="store_true",
+        help="add the channel without checking it exists in the workspace (for a private channel "
+             "Datadog cannot see yet)",
+    )
     common(add)
 
     test = sub.add_parser(

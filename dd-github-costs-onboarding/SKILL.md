@@ -2,7 +2,7 @@
 name: dd-github-costs-onboarding
 description: Bring a GitHub enterprise's or organization's bill — Actions, Packages, Copilot, storage, and other metered products — into Datadog Cloud Cost Management through the Datadog GitHub Costs integration. Shows which enterprises and organizations the user can connect, guides creating the GitHub token the integration needs (entered where the agent never sees it), and warns before connecting an enterprise together with one of its organizations, which would count those costs twice. Use when the user wants GitHub billing or cost data (Actions, Packages, Copilot, storage) in Datadog Cloud Cost Management, or asks to connect or configure the Datadog GitHub Costs integration. Not for Copilot usage or seat metrics (use dd-github-copilot-onboarding) or for code links and PR comments through the GitHub App (use dd-github-onboarding).
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,github,integration,cost,ccm
@@ -29,55 +29,53 @@ Out of scope: Copilot usage or seat metrics (use `dd-github-copilot-onboarding`)
 and code in stack traces or PR comments through the GitHub App (use
 `dd-github-onboarding`).
 
-## Phase 0: Preflight
+## Phase 0: Preflight — every check in one call
 
-**Datadog for Government is not supported.** If `pup auth status` reports a
-`ddog-gov.com` site, stop and tell the user to set up the integration from the
-Datadog app instead. The script refuses Government sites too.
+One read-only command does what this skill used to need several shell calls
+for: pup presence, version, and authentication, the site (Datadog for
+Government is refused), the OAuth scopes, the Datadog org to confirm, and the
+enterprises and organizations the signed-in gh user can connect:
 
-Check these before step 1; when a required one fails, stop with its fix:
+```bash
+python3 -I <SKILL_DIR>/scripts/setup.py --preflight
+```
 
-- **`pup`, installed and authenticated.** The setup script performs every
-  Datadog request through `pup api`, which owns authentication, OAuth refresh,
-  site, and Datadog org selection. Run `pup auth status` and note the site for
-  step 4. If `pup` is missing, ask before installing it:
-  `brew tap datadog-labs/pack && brew install datadog-labs/pack/pup` (macOS or
-  Linux with Homebrew),
+It prints one JSON object and names the only questions this run still needs a
+human for — ask exactly those, nothing else. `status: needs-input` (exit 0):
+act on the `decisions` and continue with the workflow. `status: blocked`
+(exit 2): relay the decision's `reason`, `message`, and `details.remediation`
+verbatim; there is no path forward until the blocker is cleared.
+
+Decision kinds:
+
+- **`confirm_org`** — "Set up the GitHub Costs integration for the Datadog
+  org `<org_name>` on `<site>`?" **Yes** → continue the workflow.
+  **No** → stop; the user signs pup into the right org and the flow
+  restarts. Never continue on an org the user did not confirm.
+- **`type_target`** — gh is missing or not signed in; ask the user for the
+  enterprise slug or organization login directly (see
+  https://cli.github.com to install gh for next time).
+- **`install_pup`** / **`upgrade_pup`** — ask before installing or upgrading
+  (`brew tap datadog-labs/pack && brew install datadog-labs/pack/pup`,
   `curl -fsSL https://raw.githubusercontent.com/DataDog/pup/main/install.sh | sh`,
-  or `npm install -g @datadog/pup` (Windows or anywhere with npm); see
-  https://github.com/DataDog/pup. Then run `pup auth login`. Do not ask
-  the user to create or store Datadog API or application keys.
-- **`pup` at v2 or later.** The setup script uses v2-only CLI flags (such as
-  `--no-envelope`); Pup 1.x fails with an opaque `pup_request_failed`. Check
-  `pup --version`: a major version of 2 or later is required. If it is older,
-  ask before upgrading. When the environment allows it, upgrade with the
-  official installer or npm as above. Some workspaces block piping a remote
-  script to a shell (`curl | sh`), and `/usr/local/bin` may not be
-  user-writable; there, install from the release archive in a fresh empty
-  directory instead (replace `2.4.3` and the platform suffix with the latest
-  release):
+  or `npm install -g @datadog/pup`; for an upgrade blocked from piping a
+  remote script to a shell, the decision's `details.remediation` names the
+  release-archive route), then re-run `--preflight`.
+- **`authenticate`** — the user runs `pup auth refresh`, or `pup auth login`,
+  then re-run `--preflight`.
+- **`scopes`** — the decision's remediation names the exact
+  `pup auth login --extra-scopes …` command; run `--preflight` again after.
+- **`unsupported_site`** — Datadog for Government; stop and point the user
+  to the GitHub Costs integration tile in Datadog.
+- **`error`** — anything else; relay `message` and `details`.
 
-  ```bash
-  VERSION=2.4.3
-  curl -fsSLO "https://github.com/DataDog/pup/releases/download/v${VERSION}/pup_${VERSION}_Linux_x86_64.tar.gz" &&
-  curl -fsSLO "https://github.com/DataDog/pup/releases/download/v${VERSION}/pup_${VERSION}_checksums.txt" &&
-  grep "pup_${VERSION}_Linux_x86_64.tar.gz$" "pup_${VERSION}_checksums.txt" | sha256sum -c - &&
-  tar -xzf "pup_${VERSION}_Linux_x86_64.tar.gz" &&
-  sudo install -m 0755 ./pup /usr/local/bin/pup &&
-  pup auth login
-  ```
+The same object carries `gh`: the `gh_login`, the `organizations` they own,
+and the `enterprises` they administer or manage billing for (`null` with an
+`enterprises_note` when gh lacks the `read:enterprise` scope) — the targets
+for step 2, so no separate listing call is needed.
 
-- **`python3`** on `PATH` (`command -v python3`) to run the setup script.
-- **The GitHub CLI (`gh`), optional, signed in** (`gh auth status`), to list the
-  enterprises and organizations the user can connect. Without it the user
-  types the enterprise slug or organization login (the script's
-  `gh_unavailable` exit). To install it, see https://cli.github.com.
-- **A graphical desktop session or a tmux session** (macOS, Linux with X11 or
-  Wayland, or Windows; or the agent session inside tmux, which also works on
-  headless hosts): the token prompt opens in a new terminal window — a new
-  tmux window when the session runs inside tmux. Over SSH with no desktop
-  session and no tmux, in a container, or on a headless host outside tmux,
-  stop and point the user to the GitHub Costs integration tile in Datadog.
+Caveats that no script check can cover, for the explanation in step 4:
+
 - **Enterprise:** an Enterprise Administrator creates a **classic** PAT with the
   `manage_billing:enterprise` and `read:org` scopes. Fine-grained tokens cannot
   read enterprise billing, so the script refuses them.
@@ -92,21 +90,12 @@ Check these before step 1; when a required one fails, stop with its fix:
   If the target is not, stop.
 - GitHub shows the token only once.
 - Costs appear in Datadog only if the Datadog org uses Cloud Cost Management.
-
-### Confirm the logged-in Datadog org
-
-Before gathering anything else, ask whether to set up the integration for the
-Datadog org the user is currently logged in to. Read the org's name from the
-same pup session and site this run uses with `pup api /api/v2/current_user`
-(the `name` of the `orgs` entry under `included`; the site is the one `pup auth
-status` reported). Then ask once with the host's native selector:
-
-> Do you want to set up this integration for the Datadog org **<org name>** on
-> **<site>**?
-
-- **Yes** → continue.
-- **No** → stop. Have the user sign pup into the right org (see the pup step
-  above), then ask again. Never continue on an org the user did not confirm.
+- **A graphical desktop session or a tmux session** (macOS, Linux with X11 or
+  Wayland, or Windows; or the agent session inside tmux, which also works on
+  headless hosts): the token prompt opens in a new terminal window — a new
+  tmux window when the session runs inside tmux. Over SSH with no desktop
+  session and no tmux, in a container, or on a headless host outside tmux,
+  stop and point the user to the GitHub Costs integration tile in Datadog.
 
 ## Workflow
 
@@ -119,31 +108,20 @@ organization's costs twice; pick one level.
 
 ### 2. Choose the enterprise or organization
 
-List what the signed-in GitHub CLI user can connect (read-only, needs no
-Datadog credentials or token):
-
-```bash
-python3 <SKILL_DIR>/scripts/setup.py --list-targets
-```
-
-```json
-{"status": "ok", "gh_login": "octocat", "organizations": ["acme"], "enterprises": null,
- "enterprises_note": "Listing enterprises needs the gh read:enterprise scope: gh auth refresh -h github.com -s read:enterprise"}
-```
-
-- `organizations` lists the organizations the `gh_login` user owns.
-- `enterprises` lists the enterprises they administer or manage billing for. It
-  is `null` when `gh` lacks the `read:enterprise` scope; `enterprises_note` then
-  names the fix. If the user chose Enterprise, ask whether to run
-  `gh auth refresh -h github.com -s read:enterprise` (it opens a browser) and
-  rerun `--list-targets`, or let them type the enterprise slug instead.
-- `gh_unavailable` → `gh` is missing or not signed in; ask for the enterprise
-  slug or organization login directly.
+The connectable targets came in preflight's `gh`: `organizations` lists the
+organizations the `gh_login` user owns, and `enterprises` the enterprises they
+administer or manage billing for. `enterprises: null` means gh lacks the
+`read:enterprise` scope (`enterprises_note` names the fix): if the user chose
+Enterprise, ask whether to run
+`gh auth refresh -h github.com -s read:enterprise` (it opens a browser) and
+re-list with `--list-targets`, or type the enterprise slug instead. When
+preflight carried a `type_target` decision (gh missing or not signed in), the
+user types the enterprise slug or organization login directly.
 
 Offer the matching list as choices with the host's interactive question tool
-(the user can also type a slug or login). Confirm the `gh_login` is the GitHub account
-they mean: the token must come from an owner or administrator of the target.
-Never guess the target.
+(the user can also type a slug or login). Confirm the `gh_login` is the GitHub
+account they mean: the token must come from an owner or administrator of the
+target. Never guess the target.
 
 ### 3. Name and tags
 

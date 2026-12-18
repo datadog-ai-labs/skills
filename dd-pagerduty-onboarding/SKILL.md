@@ -33,15 +33,15 @@ keep them in the loop, and let the user's answer decide whether an existing inte
 extended.
 
 **Script exit codes** (every subcommand): `0` success · `1` error — relay the `error:`
-line · `2` an expected "not yet" outcome (`services`: nothing connected; `wait`: timed out;
+line · `2` an expected "not yet" outcome (`services`: nothing connected; `authorize --open` or `wait`: timed out;
 `test-page`: a step did not happen) · `3` `authorize --open` could not open a browser.
 
 Checklist:
 
 - [ ] 0. `pup`, `python3` present; site confirmed; `pup auth status` authenticated on the right org
 - [ ] 1. `services` → none connected, or the user chose "continue"
-- [ ] 2. `authorize [--continue] --open` → install screen open
-- [ ] 3. `wait` started in the background immediately → new service reported
+- [ ] 2. `authorize [--continue] --open` → install screen opens; the same run reports the new service
+- [ ] 3. Only if no browser opened (headless or exit 3): URL given to the user, then `wait` → new service reported
 - [ ] 4. Test page: asked; sent or skipped → result reported
 - [ ] 5. Final message sent
 
@@ -162,17 +162,20 @@ DD_SITE=<site> python3 -I -B <skill>/scripts/pagerduty_setup.py authorize --cont
 
 - Drop `--continue` when Phase 1 found nothing connected (it is only needed to proceed
   past the existing-services guard). The command resolves the site (Phase 0), mints a
-  fresh install URL, and opens it.
-- Headless (no browser): drop `--open`, print the returned URL, and ask the user to open
-  it where they are logged into both PagerDuty and the Datadog app.
-- **Exit 3** → no browser opened. Give the user the URL from stderr, and start `wait`
-  anyway.
+  fresh install URL, opens it, and then **keeps polling in the same run** until the install
+  lands (see below). Run it in the foreground with your longest command timeout (at least
+  6 minutes: it waits up to `--timeout`, default 300s).
+- Headless (no browser): drop `--open`. The command prints the URL and returns right away;
+  give it to the user to open where they are logged into both PagerDuty and the Datadog
+  app, then run `wait` (below).
+- **Exit 3** → no browser opened, and the command did not wait. Give the user the URL
+  from stderr, then run `wait`.
 - The URL carries a short-lived, org- and user-bound `state`: hand it only to the user,
   and never save, share, or reuse it.
 
 The URL lands the user directly on **PagerDuty's install screen for the Datadog app**:
-they log in to PagerDuty, pick the service(s) to connect, and install. Start the poll
-below as soon as the install screen is open and let it notice the install.
+they log in to PagerDuty, pick the service(s) to connect, and install. The same
+`authorize --open` run notices the install, so there is nothing else to start.
 
 Two caveats to hand to the user:
 
@@ -202,25 +205,30 @@ inventing a route. When classifying by hand:
   Datadog app — the user opens the tile and clicks "Connect to PagerDuty", which runs the
   same vendor flow with their browser session. Surface this plainly.
 
-### Poll until the install lands (no user confirmation)
+### Wait for the install to land (no user confirmation)
+
+`authorize --open` polls the connected services after opening the install screen, starting
+from the list it read before the page opened, and exits 0 printing the new service name(s)
+(`pagerduty connected: …`) as soon as PagerDuty's redirect lands. The poll is the
+confirmation, so never ask the user to report back that they clicked install, and never
+block on a "done". It prints nothing per poll; with `--json` the output also carries
+`new_services`. `--no-wait` stops after opening the page.
+
+When no browser was opened (headless, or exit 3), give the user the URL first, then run:
 
 ```bash
 DD_SITE=<site> python3 -I -B <skill>/scripts/pagerduty_setup.py wait --interval 5 --timeout 300
 ```
 
-Start this **as a background process immediately after the install screen is open**
-(background it with the host's process manager or a shell `&`), then continue when it
-reports the new service(s). It snapshots the connected services on its first call and
-exits 0 printing the new service name(s) as soon as PagerDuty's redirect lands — the poll
-is the confirmation, so never ask the user to report back that they clicked install, and
-never block on a "done". It prints nothing per poll; `--json` emits `site` and
-`new_services`.
+It snapshots the connected services on its first call and reports the new one the same
+way; `--json` emits `site` and `new_services`.
 
 - **Exit 2 (timed out)** → run `services` before retrying. If the service the user picked
   is listed, the install landed — before the poll started, or as a re-install of an
-  already-connected service, which `wait` does not report as new — so report it as
+  already-connected service, which the poll does not report as new — so report it as
   connected. Otherwise re-check the caveats above (PagerDuty account with install rights,
-  Datadog app session in that browser, URL not expired) and re-run the mint and `wait`.
+  Datadog app session in that browser, URL not expired) and re-run `authorize --open`,
+  which waits again.
 - **Exit 1** → an error; relay it.
 
 ## Getting the Most Out of Your Integration
@@ -271,7 +279,7 @@ monitors/notifications setup, not this skill.
 End the run with these lines, in this order:
 
 ```markdown
-**PagerDuty connected:** <service names from `wait` or `services`>
+**PagerDuty connected:** <service names from `authorize`, `wait` or `services`>
 **Test page:** sent and resolved 🎉 | skipped | failed at <paged|resolved|deleted> — <next step>
 **Next:** route monitors with `@pagerduty-<service>`; see https://docs.datadoghq.com/integrations/pagerduty/
 ```

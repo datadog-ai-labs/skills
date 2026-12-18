@@ -344,7 +344,7 @@ def _validate_pup() -> dict[str, Any]:
                 },
             )
     try:
-        _pup_api("GET", "/api/v2/current_user")
+        current_user = _pup_api("GET", "/api/v2/current_user")
     except SetupError as error:
         raise SetupError(
             "pup_authentication_failed",
@@ -354,10 +354,22 @@ def _validate_pup() -> dict[str, Any]:
             ),
             details={"pup_error": error.as_dict()},
         ) from error
+    # The same response answers the org to confirm: its `included` carries
+    # the user's orgs, so preflight needs no extra call.
+    org_names: list[str] = []
+    if isinstance(current_user, dict):
+        for entry in current_user.get("included") or []:
+            if isinstance(entry, dict) and entry.get("type") == "orgs":
+                name = (entry.get("attributes") or {}).get("name")
+                if name:
+                    org_names.append(str(name))
     return {
         "site": status.get("site"),
         "org": status.get("org"),
         "token_type": status.get("token_type"),
+        # The org names from current_user's include, for preflight's
+        # confirm-org question.
+        "org_names": org_names,
     }
 
 
@@ -1104,6 +1116,80 @@ def list_targets(gh: str = "gh") -> dict[str, Any]:
     return result
 
 
+def preflight(gh: str = "gh") -> dict[str, Any]:
+    """Every precondition in one read-only call: pup presence, version,
+    authentication, site (Government refused), OAuth scopes, the Datadog
+    org to confirm, and the enterprises and organizations the signed-in gh
+    user can connect.
+
+    Emits one object whose `decisions[]` names the only questions the run
+    still needs a human for — the host asks those instead of running its own
+    `pup auth status` / `pup --version` / `gh auth status` shell calls.
+    `status: blocked` (exit 2) means nothing can proceed until the blocker
+    is cleared; the decision carries the reason and its remediation."""
+    try:
+        pup_identity = _validate_pup()
+    except SetupError as error:
+        kind = {
+            "pup_cli_missing": "install_pup",
+            "pup_cli_outdated": "upgrade_pup",
+            "pup_not_authenticated": "authenticate",
+            "pup_authentication_failed": "authenticate",
+            "datadog_gov_unsupported": "unsupported_site",
+            "pup_scopes_missing": "scopes",
+        }.get(error.reason, "error")
+        return {
+            "status": "blocked",
+            "decisions": [{
+                "kind": kind,
+                "reason": error.reason,
+                "message": error.message,
+                **({"details": error.details} if error.details else {}),
+            }],
+        }
+
+    org_names = pup_identity.get("org_names") or []
+    org_name = org_names[0] if len(org_names) == 1 else None
+    decisions: list[dict[str, Any]] = [{
+        "kind": "confirm_org",
+        "question": (
+            "Set up the GitHub Costs integration for the Datadog org"
+            f" {org_name or 'you are signed in to'} on {pup_identity.get('site')}?"
+        ),
+    }]
+
+    targets = list_targets(gh)
+    if targets.get("status") == "gh_unavailable":
+        decisions.append({
+            "kind": "type_target",
+            "question": (
+                "gh is missing or not signed in — which GitHub enterprise"
+                " slug or organization login should the costs come from?"
+            ),
+            "message": targets.get("message"),
+        })
+        result: dict[str, Any] = {
+            "status": "needs-input",
+            "site": pup_identity.get("site"),
+            "org_name": org_name,
+            "orgs": org_names,
+            "decisions": decisions,
+        }
+    else:
+        result = {
+            "status": "needs-input",
+            "site": pup_identity.get("site"),
+            "org_name": org_name,
+            "orgs": org_names,
+            # The connectable targets, so the host's target question needs no
+            # second call. `--list-targets` stays for re-listing after a
+            # `gh auth refresh`.
+            "gh": {key: value for key, value in targets.items() if key != "status"},
+            "decisions": decisions,
+        }
+    return result
+
+
 def _register_account(
     *,
     account_name: str,
@@ -1275,6 +1361,12 @@ class _ArgumentParser(argparse.ArgumentParser):
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = _ArgumentParser(description="Set up the Datadog GitHub Costs integration.")
     parser.add_argument(
+        "--preflight",
+        action="store_true",
+        help="Every precondition check in one read-only call (JSON): pup, site,"
+        " org, scopes, and the connectable GitHub targets.",
+    )
+    parser.add_argument(
         "--list-targets",
         action="store_true",
         help="List the organizations and enterprises the gh user can connect (read-only).",
@@ -1292,7 +1384,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             f"Unsupported arguments: {' '.join(unknown)}.",
             recoverable=False,
         )
-    if args.list_targets:
+    if args.preflight or args.list_targets:
         return args
     missing = [flag for flag, value in (
         ("--account-name", args.account_name), ("--scope", args.scope), ("--target", args.target)
@@ -1336,6 +1428,10 @@ def main(argv: list[str] | None = None) -> int:
         return _credential_helper(arguments[3], arguments[4], arguments[1], arguments[2])
     try:
         args = parse_args(arguments)
+        if args.preflight:
+            result = preflight()
+            emit(result)
+            return 0 if result.get("status") != "blocked" else 2
         if args.list_targets:
             emit(list_targets())
         else:

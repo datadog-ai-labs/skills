@@ -156,7 +156,7 @@ them.
 
 ### Mint and open the PagerDuty install URL
 
-**Ask for approval** once, before anything opens, with the host's native selector (e.g. AskUserQuestion):
+**Ask for approval** once, before anything opens, with `AskUserQuestion`:
 
 - **Title:** `Approve opening PagerDuty's install screen in your browser`
 - **Question:**

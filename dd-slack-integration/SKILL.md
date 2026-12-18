@@ -198,7 +198,7 @@ the audit-logs app is installed by the organization owner — see the public doc
 
 ### 5. Mint and open the Slack OAuth authorize URL
 
-**Ask for approval** once, before anything opens, with the host's native selector (e.g. AskUserQuestion):
+**Ask for approval** once, before anything opens, with `AskUserQuestion`:
 
 - **Title:** `Approve opening Slack's consent screen in your browser`
 - **Question:**
@@ -329,7 +329,7 @@ guidance from Important Notes); the message arriving in Slack is the real confir
 ### 9. Audit logs (optional, enterprise follow-up)
 
 If Phase 1 established an Enterprise Grid/Select org, the user is the organization
-owner, and they chose to enable audit logs, then after the channel setup ask with the host's native selector (e.g. AskUserQuestion):
+owner, and they chose to enable audit logs, then after the channel setup ask with `AskUserQuestion`:
 
 - **Title:** `Approve opening Slack's audit-logs consent screen in your browser`
 - **Question:**

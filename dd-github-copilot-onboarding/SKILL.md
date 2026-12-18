@@ -287,7 +287,7 @@ anyway. (`--json` gives `org`, `status` and `verdict`.)
 
 ### Mint and open the GitHub authorize URL
 
-**Ask for approval** once, before anything opens, with the host's native selector (e.g. AskUserQuestion):
+**Ask for approval** once, before anything opens, with `AskUserQuestion`:
 
 - **Title:** `Approve opening GitHub's Authorize screen in your browser`
 - **Question:**

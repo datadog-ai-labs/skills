@@ -122,9 +122,9 @@ user completes.
 
 ## Phase 1: Connect — one command
 
-After the user answered preflight's question with a yes (or a continue),
-**ask for approval** once, before anything opens, with the host's native
-selector (e.g. AskUserQuestion):
+After the user answered preflight's question with a yes (or a continue):
+
+**Ask for approval** once, before anything opens, with `AskUserQuestion`:
 
 - **Title:** `Approve opening GitHub's install screen in your browser`
 - **Question:**

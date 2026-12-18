@@ -12,7 +12,7 @@ metadata:
 
 # Datadog GitHub integration
 
-**Estimated time:** < 5 minutes
+**Estimated time:** <5 minutes
 
 Connect GitHub to Datadog in two moves: **the install** on GitHub's install
 screen (the user installs the Datadog GitHub App on a GitHub org/account they

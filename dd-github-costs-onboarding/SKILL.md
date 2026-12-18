@@ -12,7 +12,7 @@ metadata:
 
 # Datadog GitHub Costs Integration
 
-**Estimated time:** < 5 minutes
+**Estimated time:** <5 minutes
 
 Use `scripts/setup.py` relative to this file. It owns target discovery, the
 browser handoff, hidden token entry in a separate terminal, the GitHub token

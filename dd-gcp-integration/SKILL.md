@@ -12,7 +12,7 @@ metadata:
 
 # Datadog GCP Integration
 
-**Estimated time:** < 20 minutes
+**Estimated time:** <20 minutes
 
 You are helping a user set up the Datadog GCP integration. Two setup modes exist, picked from
 the working directory (Phase 2): **quickstart** (the default) runs Datadog's own

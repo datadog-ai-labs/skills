@@ -12,7 +12,7 @@ metadata:
 
 # Datadog PagerDuty integration
 
-**Estimated time:** < 5 minutes
+**Estimated time:** <5 minutes
 
 Connect PagerDuty to Datadog in two user-driven moves: the **install** on PagerDuty's
 install screen (the user picks which PagerDuty service(s) to connect), and Datadog writing

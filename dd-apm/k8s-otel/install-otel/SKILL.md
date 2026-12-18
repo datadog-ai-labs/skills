@@ -2,7 +2,7 @@
 name: install-otel
 description: Install DDOT (Datadog OpenTelemetry) on a Kubernetes cluster that runs neither an OpenTelemetry Collector, the OpenTelemetry Operator, nor a Datadog Agent - the OpenTelemetry Operator, the DDOT Collector, DDOT SDK injection, and a Datadog Agent for the DDOT SDK add-ons - with the OpenTelemetry Kube Stack DDOT installer. Only use when the dd-apm router or adapt-otel selected the install path.
 metadata:
-  version: "1.0.3"
+  version: "1.1.0"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,apm,kubernetes,opentelemetry,otel,ddot,install,opentelemetry-operator
@@ -16,7 +16,7 @@ metadata:
 
 > **Silent failure risk:** the installer stops when it finds an OpenTelemetry Operator or a Datadog Operator that it didn't install. Don't work around it by deleting the existing operator: that cluster has an existing setup, so use `adapt-otel` instead.
 
-This path installs Datadog's recommended OpenTelemetry setup. DDOT SDKs are in Preview, the DDOT Collector deployed by the OpenTelemetry Operator is in Public Preview, and the optional DDOT Full Host Profiler is in Limited Availability (LA). Tell the user these statuses in the confirmation of Step 1.
+This path installs Datadog's recommended OpenTelemetry setup. DDOT SDKs are in Preview, the DDOT Collector deployed by the OpenTelemetry Operator is in Public Preview, and the optional DDOT Full-Host Profiler is in Limited Availability (LA). Tell the user these statuses in the confirmation of Step 1.
 
 ## Triggers
 
@@ -37,7 +37,7 @@ This skill follows **Install on a Kubernetes cluster without DDOT components** o
 ### Claude runs
 
 ```bash
-GUIDE_REV=e128a162aad660db8b8349c821ba69c0bd42a78d
+GUIDE_REV=c7ecb51e47ddd57478ae10cd7b5e365b08950a47
 GUIDE_BASE=https://raw.githubusercontent.com/DataDog/opentelemetry-examples/$GUIDE_REV/guides/kubernetes/configuration/opentelemetry-kube-stack/ddot
 # One cache per guide revision, shared by the k8s-otel sub-skills: download only what is missing
 GUIDE_DIR="${TMPDIR:-/tmp}/dd-apm-guide-$GUIDE_REV"; mkdir -p "$GUIDE_DIR"
@@ -69,7 +69,7 @@ Do not ask the user for information you can find yourself.
 | `DD_SITE` | Ask the user, or read it from an existing Datadog configuration in the repository. Default `datadoghq.com` |
 | `DEPLOYMENT_ENVIRONMENT_NAME` | The environment of the workloads (`deployment.environment.name`), for example from the namespaces or the repository's deployment config. Default `production` |
 | `APPLY_MODE` | `gitops` when Argo CD or Flux manages the cluster (`kubectl get applications.argoproj.io --all-namespaces` and `kubectl get kustomizations.kustomize.toolkit.fluxcd.io --all-namespaces`, one command per type: a combined one fails as a whole when one type doesn't exist), or the repository holds the Helm values and manifests of the cluster components of this target cluster, not of another one, such as the Terraform of a cloud cluster; otherwise `script` |
-| `HOST_PROFILER` | `false` by default: the DDOT SDKs have the Continuous Profiler. `true` only when the user asks for the DDOT Full Host Profiler, for whole-host profiling (Linux nodes with kernel 5.10 or later, Kubernetes 1.30 or later) |
+| `HOST_PROFILER` | `false` by default: the DDOT SDKs have the Continuous Profiler. `true` only when the user asks for the DDOT Full-Host Profiler, for whole-host profiling: check the node requirements in `## Before you begin` of `INSTALL.md` |
 | `DD_AGENT_ENABLED` | `true` by default: the Datadog Agent for the DDOT SDK add-ons. `false` only when the user doesn't want the add-ons |
 
 ---
@@ -99,10 +99,10 @@ Read `## Changes to the Kubernetes cluster` of `INSTALL.md` (command above), and
 - cert-manager, when it's missing
 - the OpenTelemetry Operator and the Datadog Operator, with their CRDs and admission webhooks
 - the `cluster` and `daemon` OpenTelemetry Collectors (DDOT Collector), and an `Instrumentation` custom resource that injects the DDOT SDKs into annotated workloads
-- a Datadog Agent deployed alongside the OpenTelemetry setup, only for the DDOT SDK add-ons (Live Debugger, Dynamic Instrumentation, Remote Configuration of sampling, Continuous Profiler, Data Streams Monitoring). It collects no core OpenTelemetry telemetry: traces, metrics, and logs go over OTLP to the OpenTelemetry Collectors. It also collects the Kubernetes events, for Datadog Event Management, which no OpenTelemetry Collector can send to Datadog
+- a Datadog Agent deployed alongside the OpenTelemetry setup, only for the DDOT SDK add-ons (Live Debugger, Dynamic Instrumentation, Remote Configuration of sampling, Continuous Profiler, Data Streams Monitoring), and for the Kubernetes events (A-01). Traces, metrics, and logs go over OTLP to the OpenTelemetry Collectors
 - the namespaces `opentelemetry-operator-system` and `datadog`, and the `datadog-secret` secret in both
 - the install telemetry that the script sends to Datadog when it exits, unless `DD_INSTRUMENTATION_TELEMETRY_ENABLED=false`
-- **the Kubernetes events in the Datadog Agent**, which the reference `datadog-agent.yaml` at `GUIDE_REV` enables (`eventCollection.collectKubernetesEvents: true`): Datadog Event Management doesn't handle the Kubernetes events of the OpenTelemetry Collector's `k8s_events` and `k8s_objects` receivers (OTEL-3509), so the Datadog Agent collects them, and the `kubernetesEvents` preset stays off
+- **the Kubernetes events in the Datadog Agent** (`eventCollection.collectKubernetesEvents: true`), with the `kubernetesEvents` preset of the OpenTelemetry Collectors off (A-01)
 
 [DECISION: install] Ask the user to approve the installation, with `KUBE_CONTEXT` and the statuses of the DDOT components (top of this skill). Install only after the user approves. When the user asked for a dry run or a plan, ask explicitly whether to install now, or to stop here and continue with the read-only audit of `adapt-otel`.
 
@@ -133,7 +133,7 @@ test -n "$DD_API_KEY" && echo "DD_API_KEY is set" || echo "DD_API_KEY is missing
 curl -s -o /dev/null -w '%{http_code}\n' "https://api.<DD_SITE>/api/v1/validate" --header @<(printf 'DD-API-KEY: %s\n' "$DD_API_KEY")
 ```
 
-ERROR: `403` — the key is wrong or belongs to another Datadog site: ask the user to fix the file; don't install with it, the OpenTelemetry Collectors would only log the rejections.
+ERROR: `403` (C-01) — ask the user to fix the file; don't install with it.
 
 ---
 
@@ -141,7 +141,7 @@ ERROR: `403` — the key is wrong or belongs to another Datadog site: ask the us
 
 [DECISION: APPLY_MODE]
 
-**`script`** — run the installer, with its script and its configuration files pinned to the revision of the guide, `GUIDE_REV`. Not to the `v0.1.0` release tag: it installs the OpenTelemetry Kube Stack Helm chart 0.27.3 with older values than the guide's rules and reference `values.yaml`. The script at `GUIDE_REV` installs the chart version of the guide, but still reports `INSTALLER_VERSION=v0.1.0`, and downloads its configuration files from that tag unless `TESTING_BASE_URL` points elsewhere. This is a workaround: pin both to the next installer release tag once it matches the guide, and remove `TESTING_BASE_URL`.
+**`script`** — run the installer release that `## 1. Download the script` of `INSTALL.md` names, and check that the chart version it installs matches `### Chart version` of the guide.
 
 ### Claude runs
 
@@ -157,19 +157,16 @@ export DD_AGENT_ENABLED=<DD_AGENT_ENABLED>
 # export K8S_CLUSTER_NAME=<K8S_CLUSTER_NAME>
 # For Step 4: the entries of Fleet Automation restarted after this time come from this installation
 date -u +%s000 > "$HOME/.config/ddot-install-time"
-GUIDE_REV=e128a162aad660db8b8349c821ba69c0bd42a78d
-KUBE_STACK_BASE=https://raw.githubusercontent.com/DataDog/opentelemetry-examples/$GUIDE_REV/guides/kubernetes/configuration/opentelemetry-kube-stack
-# Workaround: the configuration files of the same revision as the script, instead of the v0.1.0 tag
-export TESTING_BASE_URL=$KUBE_STACK_BASE
 INSTALL_DIR=$(mktemp -d)
-curl -fsSL -o "$INSTALL_DIR/install" "$KUBE_STACK_BASE/install"
+# The release URL of INSTALL.md at GUIDE_REV: `grep -n 'install https' "$GUIDE_DIR/INSTALL.md"`
+curl -fsSL -o "$INSTALL_DIR/install" https://raw.githubusercontent.com/DataDog/opentelemetry-examples/v0.1.1/guides/kubernetes/configuration/opentelemetry-kube-stack/install
 chmod +x "$INSTALL_DIR/install"
 # The chart version it installs, to check against the guide's ### Chart version
 grep -n -- '--version' "$INSTALL_DIR/install"
 "$INSTALL_DIR/install"
 ```
 
-An installation made earlier with another release of the installer can run older values than the guide at `GUIDE_REV`: `adapt-otel` compares them with the reference `values.yaml`, and the chart version with the guide's `### Chart version`, in its audit. Some `WARNING` lines are expected, for example when a namespace already exists, and so are `[DEPRECATION]` notes of the chart about component names. The script never deletes anything, so re-running it is safe.
+Read the expected `WARNING` and `[DEPRECATION]` lines, and the behavior of earlier installer releases, in `### Chart version` of the guide and `## 3. Run the script` of `INSTALL.md`. `adapt-otel` audits an earlier installation.
 
 **`gitops`** — don't run the script: the next sync could revert or conflict with it. Read `## Install without the \`install\` script` of `INSTALL.md`, write the same installation into the repository that owns the cluster components, with `eventCollection.collectKubernetesEvents: true` in its `DatadogAgent`, as the reference does, with the API key referenced from a Secret that the repository's secret mechanism creates, and deliver it through that repository's review and sync. When another team owns that repository, report the installation as `blocked` for that owner, with the changes needed.
 
@@ -196,7 +193,7 @@ kubectl get datadogagent --namespace datadog
 kubectl get datadogagent datadog --namespace datadog -o jsonpath='{.spec.features.eventCollection.collectKubernetesEvents}{"\n"}'
 ```
 
-The `DatadogAgent` status can show `Progressing` for a few minutes after the pods are ready. Expect one `cluster` OpenTelemetry Collector pod, one `daemon` OpenTelemetry Collector pod per node (plus one `host-profiler` pod per node when enabled), the OpenTelemetry Operator, and one Datadog Agent pod per node next to the Datadog Operator and the Datadog Cluster Agent.
+Compare the pods and the `DatadogAgent` status with `### Verify on the Kubernetes cluster` of `INSTALL.md`.
 
 Then in Datadog, after a few minutes:
 
@@ -207,13 +204,13 @@ pup auth status --site <DD_SITE>
 # Only the entries restarted since the installation
 pup fleet agents list --filter "cluster_name:<K8S_CLUSTER_NAME>" \
   | jq -c --argjson t "$INSTALL_TIME" '.data[]?.attributes | select((.last_restart_at // 0) > $t) | {hostname, agent_version, otel_collector_distributions, otel_collector_deployment_types}'
-# Kubernetes metrics of the OpenTelemetry Collectors: the time of the last point. Datadog maps k8s.cluster.name to the kube_cluster_name tag
+# Kubernetes metrics of the OpenTelemetry Collectors: the time of the last point (### Verify in Datadog of INSTALL.md)
 pup metrics query --query "avg:k8s.node.cpu.usage{kube_cluster_name:<K8S_CLUSTER_NAME>}" --from 5m | jq -r '.data.series[]? | .pointlist[-1][0]/1000 | todate'
 ```
 
-Fleet Automation lists one entry per node, the Datadog Agent, with the OpenTelemetry Collectors of the node as attributes: `Datadog OpenTelemetry Collector` in `otel_collector_distributions`, and their deployment types, such as `daemonset`. The new entries take a few minutes to appear. An entry restarted before `INSTALL_TIME` comes from an earlier installation on a node with the same hostname, not from this one. Fleet Automation and the host tags key on the hostname: after a reinstall on the same host, such as a reset local cluster, an entry can keep the `cluster_name` and tags of the earlier installation, so the `cluster_name` filter can return an entry that shows another name. Check the Datadog Agent itself: `kubectl exec <Datadog Agent pod> -n datadog -c agent -- agent status | grep -iE 'cluster[ _-]name|hostname'`.
+Fleet Automation lists one entry per node, the Datadog Agent, with the OpenTelemetry Collectors of the node as attributes: `Datadog OpenTelemetry Collector` in `otel_collector_distributions`, and their deployment types, such as `daemonset`. Ignore the entries restarted before `INSTALL_TIME`, and read item 3 of `## Verify and report` of the guide about entries keyed on the hostname. Check the Datadog Agent itself: `kubectl exec <Datadog Agent pod> -n datadog -c agent -- agent status | grep -iE 'cluster[ _-]name|hostname'`.
 
-ERROR: no `k8s.node.cpu.usage` point after `INSTALL_TIME` — the OpenTelemetry Collectors don't export: read their logs for `403` or export errors, then go to `troubleshoot-otel`.
+ERROR: no `k8s.node.cpu.usage` point after `INSTALL_TIME` — read the logs of the OpenTelemetry Collectors for `403` or export errors (C-01), then go to `troubleshoot-otel`.
 ERROR: pods in `CrashLoopBackOff` or `Pending` — `kubectl describe pod` and `kubectl logs` the failing pod, then go to `troubleshoot-otel`.
 
 ---

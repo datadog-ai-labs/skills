@@ -3,7 +3,7 @@ name: dd-apm
 description: APM - install, onboard, instrument, enable, set up, configure, traces, services, dependencies, performance analysis, Data Streams Monitoring (DSM), queue lag, pipeline latency, OpenTelemetry instrumentation (OTel, OTLP, DDOT SDKs, OpenTelemetry Operator). Use for any request involving Datadog APM setup, instrumentation (SSI, ddtrace, OpenTelemetry, agent install), or analysis.
 alwaysApply: true
 metadata:
-  version: "1.5.1"
+  version: "1.6.0"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,apm,tracing,dsm,data-streams,performance,distributed-tracing,dd-apm,install,onboarding,instrumentation,ssi,agent,opentelemetry,otel,ddot
@@ -24,7 +24,7 @@ Sub-skill paths such as `.claude/skills/dd-apm/k8s-otel/adapt-otel/SKILL.md` are
 
 **OpenTelemetry on Kubernetes** — trigger when the user mentions OpenTelemetry, OTel, OTLP, DDOT, the OpenTelemetry Operator, an OpenTelemetry Collector, or the OpenTelemetry Kube Stack Helm chart, or when the repository or the cluster already has OpenTelemetry instrumentation: an OpenTelemetry SDK in a dependency manifest, `OTEL_*` environment variables, an OpenTelemetry Collector configuration, `Instrumentation` or `OpenTelemetryCollector` resources, or `instrumentation.opentelemetry.io/*` pod annotations. Also trigger when the user asks to migrate Kubernetes workloads from Datadog SDKs (`dd-java-agent`, `dd-trace`, `ddtrace`) to OpenTelemetry, OTLP, or DDOT. Not for the DDOT Collector bundled in the Datadog Agent: see "Overlap disambiguation".
 
-This path installs DDOT (Datadog OpenTelemetry: DDOT SDKs and the DDOT Collector, with the OpenTelemetry Operator) on a cluster, or adapts an existing setup with no instrumentation, upstream OpenTelemetry SDKs, Datadog SDKs, or a mix, and keeps the OpenTelemetry instrumentation already in place. The sub-skills apply the rules of Datadog's guide for coding agents, at a pinned revision.
+This path installs DDOT (Datadog OpenTelemetry: DDOT SDKs and the DDOT Collector, with the OpenTelemetry Operator) on a cluster, or adapts an existing setup with no instrumentation, upstream OpenTelemetry SDKs, Datadog SDKs, or a mix, and keeps the OpenTelemetry instrumentation already in place. DDOT SDKs are in Preview, and the DDOT Collector deployed by the OpenTelemetry Operator is in Public Preview: say so when you recommend this path. The sub-skills apply the rules of Datadog's guide for coding agents, at a pinned revision.
 
 - **The cluster runs neither an OpenTelemetry Collector, the OpenTelemetry Operator, nor a Datadog Agent:** **immediately read** `.claude/skills/dd-apm/k8s-otel/install-otel/SKILL.md` now, then, when the user confirms, `.claude/skills/dd-apm/k8s-otel/adapt-otel/SKILL.md` for the applications.
 - **Otherwise, or when you can't tell yet:** **immediately read** `.claude/skills/dd-apm/k8s-otel/adapt-otel/SKILL.md` now. Its read-only inventory decides whether `install-otel` is needed.
@@ -34,7 +34,7 @@ Both continue with `.claude/skills/dd-apm/k8s-otel/verify-otel/SKILL.md`, `troub
 > **Common wrong approaches that LOOK like they work but silently fail:**
 > - Removing an OpenTelemetry SDK from the application so that SSI works — ask the user first: they may want to keep OpenTelemetry, and this path keeps it.
 > - Enabling SSI for the workloads that the OpenTelemetry Operator instruments — each of their pods needs the `admission.datadoghq.com/enabled: "false"` label (a label, not an annotation, with the value in quotes), or it gets two SDKs.
-> - Turning on the Datadog Agent's Kubernetes collection (kube-state-metrics core check, events, logs, process collection) next to OpenTelemetry Collectors that already collect the same data — it's collected twice. Follow the guide's Datadog Agent rules (A-xx).
+> - Turning on the Datadog Agent's Kubernetes collection (kube-state-metrics core check, orchestrator explorer, logs) next to OpenTelemetry Collectors that already collect the same data — it's collected twice. Keep the Kubernetes events in the Datadog Agent, and keep process collection when the user uses it: the OpenTelemetry Collectors have no equivalent (A-01). Follow the guide's Datadog Agent rules (A-xx).
 
 ---
 
@@ -88,7 +88,7 @@ When a request could plausibly fit more than one entry above, use these tiebreak
 | Cluster orchestrator mentioned (EKS/GKE/AKS/kind/K3s/minikube) — even if "just one node" | k8s-ssi, unless OpenTelemetry is mentioned or already in use (next rows) |
 | Kubernetes, and the user mentions OpenTelemetry, OTel, OTLP, DDOT, or the OpenTelemetry Operator | OpenTelemetry on Kubernetes |
 | The user asks to enable DDOT, OTLP intake, or an OpenTelemetry Collector in the Datadog Agent itself (the Datadog Helm chart's `datadog.otelCollector`, the `DatadogAgent`'s `features.otelCollector`), without mentioning DDOT SDKs or the OpenTelemetry Operator | Not this skill: the DDOT Collector section of `dd-agent-install-kubernetes`. Don't load the k8s-otel sub-skills |
-| Kubernetes workloads run Datadog SDKs, and the user asks to "migrate" or "modernize" their APM instrumentation without naming OpenTelemetry or SSI | Ask: DDOT SDKs with OpenTelemetry (OpenTelemetry on Kubernetes, `adapt-otel`, which renames some operations: S-13), or SSI to manage the Datadog SDKs (k8s-ssi) |
+| Kubernetes workloads run Datadog SDKs, and the user asks to "migrate" or "modernize" their APM instrumentation without naming OpenTelemetry or SSI | Ask: DDOT SDKs with OpenTelemetry (OpenTelemetry on Kubernetes, `adapt-otel`, which renames some Datadog APM operation names: S-13), or SSI to manage the Datadog SDKs (k8s-ssi) |
 | An OpenTelemetry SDK, an OpenTelemetry Collector, or an `Instrumentation` resource is found, and the user asked for Datadog APM without naming SSI or OpenTelemetry | Ask: keep OpenTelemetry (OpenTelemetry on Kubernetes), or move to Datadog-native APM with SSI (k8s-ssi, which requires removing the OpenTelemetry SDK) |
 | OpenTelemetry on a single host, VM, or EC2 instance, with no orchestrator | The "Adapt applications" section of Datadog's guide for coding agents (https://raw.githubusercontent.com/DataDog/opentelemetry-examples/main/guides/kubernetes/configuration/opentelemetry-kube-stack/ddot/ADAPT-EXISTING-CONFIG.md); there's no host sub-skill for OpenTelemetry yet |
 | Mixed cluster: some workloads on OpenTelemetry, others on SSI | k8s-otel for the OpenTelemetry workloads, with the `admission.datadoghq.com/enabled: "false"` pod label; k8s-ssi for the others |

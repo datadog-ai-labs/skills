@@ -99,6 +99,7 @@
     "./dd-oci-ccm/",
     "./dd-oci-integration/",
     "./dd-openai-onboarding/",
+    "./dd-openai-usage-and-cost/",
     "./dd-optimization-recommendations/",
     "./dd-orchestrator/",
     "./dd-pagerduty-onboarding/",

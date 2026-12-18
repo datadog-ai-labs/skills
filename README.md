@@ -22,6 +22,7 @@ The main skills are listed here. The [Install](#install) section lists every ski
 | **dd-product-recommender** | Recommend the right Datadog products for a codebase and/or goal (recommendation only) |
 | **dd-profiler-setup** | Set up Datadog Continuous Profiler for a service — Java, Python, Go, Ruby, Node.js, .NET, PHP |
 | **dd-instrument-aap** | Turn on Datadog App and API Protection (AppSec) in a service's tracer (Python, Node.js, Java, Go, Ruby, .NET, PHP) or at an Envoy, HAProxy or NGINX proxy — Remote Configuration when no code change is needed |
+| **dd-instrument-ai-guard** | Set up Datadog AI Guard in Python, Node.js, or Ruby LLM applications by fetching live project-specific instructions from the Datadog MCP `ai_guard_onboarding` tool over HTTP |
 | **dd-instrument-error-tracking** | Turn on Datadog Error Tracking for browser apps running the RUM Browser SDK — event processing switch, framework error hooks (React, Next.js, Vue, Angular, SvelteKit) |
 | **dd-instrument-llmo** | Instrument Python & Node.js/Next.js AI backends with Datadog LLM Observability — SDK init, agent/workflow spans, RUM↔LLMO session linking |
 | **dd-instrument-product-analytics** | Turn on Datadog Product Analytics for browser apps running the RUM Browser SDK — application switch, `setUser` identity, click collection |
@@ -45,6 +46,7 @@ The main skills are listed here. The [Install](#install) section lists every ski
 | **dd-nebius-integration** | Connect a Nebius Cloud tenant to Datadog — log streams through the Nebius Cloud integration |
 | **dd-openai-onboarding** | Connect OpenAI to Datadog — org-wide API usage metrics and costs in Cloud Cost Management |
 | **dd-openai-codex-onboarding** | Connect an OpenAI Codex workspace to Datadog — usage, turn-level and code-attribution metrics, and Codex in AI Impact |
+| **dd-openai-usage-and-cost** | Connect an OpenAI organization to Datadog — its API usage metrics and costs in Cloud Cost Management |
 | **dd-chatgpt-enterprise-onboarding** | Connect a ChatGPT Enterprise workspace to Datadog — usage and estimated costs in Agent Console and Cloud Cost Management |
 | **dd-cld-compliance-log-onboarding** | Connect an Anthropic organization's audit activity to Datadog — Claude compliance logs in Log Explorer and Cloud SIEM |
 | **dd-pagerduty-onboarding** | Connect PagerDuty to Datadog — monitors trigger and resolve incidents on PagerDuty services |
@@ -161,6 +163,7 @@ npx skills add datadog-labs/agent-skills \
   --skill dd-integration-manage-check \
   --skill dd-instrument-error-tracking \
   --skill dd-instrument-aap \
+  --skill dd-instrument-ai-guard \
   --skill dd-git-tagging \
   --skill dd-github-copilot-onboarding \
   --skill dd-github-costs-onboarding \
@@ -184,6 +187,7 @@ npx skills add datadog-labs/agent-skills \
   --skill dd-cld-compliance-log-onboarding \
   --skill dd-openai-onboarding \
   --skill dd-openai-codex-onboarding \
+  --skill dd-openai-usage-and-cost \
   --skill dd-optimization-recommendations \
   --skill dd-orchestrator \
   --skill dd-pagerduty-onboarding \

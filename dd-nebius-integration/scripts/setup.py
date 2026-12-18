@@ -2,6 +2,7 @@
 """Set up the Datadog Nebius Cloud integration.
 
 Usage: setup.py [--streams IDS] [--service-account-name NAME] [--account-name NAME]
+       setup.py --install-cli
 Prints one JSON object.
 """
 
@@ -32,6 +33,7 @@ from _datadog import (  # noqa: E402
     _validate_pup,
 )
 from _nebius import (  # noqa: E402
+    NEBIUS_INSTALL_BIN,
     SUSPENDED_TENANT_STATES,
     _create_service_account,
     _ensure_admin_membership,
@@ -40,6 +42,7 @@ from _nebius import (  # noqa: E402
     _list_service_accounts,
     _profile_identity,
     _tenant_info,
+    install_nebius_cli,
 )
 
 STREAMS = {
@@ -52,6 +55,8 @@ STREAMS = {
 }
 
 DEFAULT_SERVICE_ACCOUNT_NAME = "datadog-integration"
+
+TAG_PATTERN = re.compile(r"[^\s:,]+:[^\s,]+")
 
 
 def emit(value: dict[str, Any]) -> None:
@@ -95,11 +100,13 @@ def _parse_streams(value: str | None) -> list[str]:
 
 def _normalize_tags(values: list[str]) -> list[str]:
     tags = sorted({value.strip() for value in values})
-    if any(not tag or any(character.isspace() for character in tag) for tag in tags):
+    invalid = [tag for tag in tags if not TAG_PATTERN.fullmatch(tag)]
+    if invalid:
         raise SetupError(
             "invalid_account_tags",
-            "Account tags must be non-empty and contain no whitespace.",
+            "Account tags must be key:value, with no spaces or commas.",
             recoverable=False,
+            details={"invalid_tags": invalid, "example": "team:infra"},
         )
     return tags
 
@@ -256,6 +263,8 @@ def run_setup(
     account_tags: list[str] | None = None,
 ) -> dict[str, Any]:
     binary = "nebius"
+    if not _binary_available(binary) and _binary_available(str(NEBIUS_INSTALL_BIN)):
+        binary = str(NEBIUS_INSTALL_BIN)
     if not _binary_available(binary):
         raise SetupError(
             "nebius_cli_missing",
@@ -264,11 +273,14 @@ def run_setup(
             details={
                 "supported_platforms": ["macOS", "Ubuntu"],
                 "install_command": (
-                    "curl -sSL https://artifacts.nebius.cloud/cli/install.sh | bash"
+                    "python3 <SKILL_DIR>/scripts/setup.py --install-cli (the "
+                    "skill's own installer; agent sessions commonly block the "
+                    "curl installer)"
                 ),
                 "after_install": (
-                    "Restart the terminal or run `exec -l $SHELL`, then verify "
-                    "with `nebius version`."
+                    "No shell reload is needed; setup uses "
+                    "~/.nebius/bin/nebius directly. For the user's own "
+                    "terminal: export PATH=\"$HOME/.nebius/bin:$PATH\"."
                 ),
                 "authenticate_command": "nebius profile create",
             },
@@ -374,6 +386,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         metavar="TAG",
         help="Datadog account tag, such as team:infra; repeat for more.",
     )
+    parser.add_argument(
+        "--install-cli",
+        action="store_true",
+        help="Install the Nebius CLI from Nebius's official artifacts into "
+        "~/.nebius/bin (no curl, no root), then exit. Idempotent.",
+    )
     args, unknown = parser.parse_known_args(
         list(sys.argv[1:] if argv is None else argv)
     )
@@ -395,6 +413,9 @@ def main(argv: list[str] | None = None) -> int:
     previous_sigterm = signal.signal(signal.SIGTERM, _exit_on_sigterm)
     try:
         args = parse_args(argv)
+        if args.install_cli:
+            emit(install_nebius_cli())
+            return 0
         if args.list_accounts:
             emit(_accounts_status())
             return 0

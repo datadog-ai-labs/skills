@@ -74,8 +74,8 @@ The script never prints key values.
 | `setup --mode {quickstart\|terraform} --tenant-id T [scope options]` | the whole flow in one command. **quickstart** (default): preflight, privilege probe, duplicate reconciliation, then run Datadog's `azure_app_registration_quickstart.pyz` against a per-install Datadog workflow (app + SP + federated credential + role assignments + Graph consent, all under the user's `az` session); when `--enable-log-forwarding` is set, run `azure_log_forwarding_quickstart.pyz` as a second workflow carrying the selected `--lfo-monitored-subscriptions` (independent of the integration's scope) - no local Terraform state, no Terraform CLI needed. An already-registered tenant resumes with the LFO workflow only. **terraform**: same preflight and gates, then `generate` + `terraform init` + `terraform plan -out=tfplan` - stopping at the first decision; state lives in a local `terraform.tfstate` file (no remote backend) |
 | `preflight [--site S]` | env step via the bundled `scripts/dd-env.sh` (copied from `dd-aws-integration`): load and validate both keys, resolve `APP_BASE`, print a verdict |
 | `setup-keys [--site S]` | create the missing DD key pair through pup: check the session (logged in, key scopes, matching site), then create both keys directly with the authenticated session - no browser; the sign-in flow belongs to dd-account-setup |
-| `fetch-secretless [--site S]` | fetch the org's secretless federated-credential issuer+subject via pup (ValidUser endpoint `POST /api/unstable/integration/azure/setup/secretless_auth/get_or_create_external_id`, no API-key auth); same values the Datadog UI's "Terraform + Secretless Auth" dialog shows. `setup` auto-calls this when `--secretless` is passed without `--fed-issuer`/`--fed-subject` |
-| `discover [--tenant-id T] [--scope-type subscriptions\|management-groups\|both] [--writable-only] [--json]` | tenant (display name + ID) + subscriptions and/or management groups via `az` (with `--no-register`), best-effort per command; `--scope-type` restricts the listing to the type Phase 1 asked about first, `--writable-only` adds an ARM Permissions API probe at each candidate and keeps only the ones where the signed-in identity holds `Microsoft.Authorization/roleAssignments/write` (so the question's "top 3" are genuine fits). `--json` emits ONLY the JSON object on stdout so Phase 1 can pipe straight into a parser; without it the output includes a human-readable preamble before the JSON block |
+| `fetch-secretless [--site S]` | fetch the org's secretless federated-credential issuer+subject via the Datadog API, authenticated with DD_API_KEY + DD_APP_KEY (endpoint `POST /api/unstable/integration/azure/setup/secretless_auth/get_or_create_external_id`); same values the Datadog UI's "Terraform + Secretless Auth" dialog shows. `setup` auto-calls this when `--secretless` is passed without `--fed-issuer`/`--fed-subject` |
+| `discover [--tenant-id T] [--scope-type subscriptions\|management-groups\|both] [--writable-only] [--json]` | tenant (display name) + subscriptions and/or management groups via `az` (with `--no-register`), best-effort per command; `--scope-type` restricts the listing to the type Phase 1 asked about first, `--writable-only` adds an ARM Permissions API probe at each candidate and keeps only the ones where the signed-in identity holds `Microsoft.Authorization/roleAssignments/write` (so the question's "top 3" are genuine fits). `--json` emits ONLY the JSON object on stdout so Phase 1 can pipe straight into a parser; without it the output includes a human-readable preamble before the JSON block |
 | `check-permissions --mode {quickstart\|terraform} --tenant-id T [--subscription-ids ...] [--management-group-names ...] [--lfo-management-group-names ...]` | probe the Graph operations and the role rights at every selected subscription and management group, with a self-deleting probe app - run it in Phase 1 right after the scope settles, **before** the log question; `setup` runs it again as the authoritative gate before any Terraform work. With log forwarding on, the LFO probes depend on mode: **quickstart** probes `roleDefinitions/write` + `roleAssignments/write` in the control-plane subscription (plus `roleAssignments/write` in each monitored subscription); **terraform** additionally probes `Microsoft.Resources/deployments/write + validate/action + read` at the LFO deployment's management-group scope |
 | `check-existing --tenant-id T [--client-id C] [--allow-existing] [--site S]` | reconcile local Terraform state with Datadog's registrations (`GET /api/v1/integration/azure`, which must return HTTP 200 - any other code is an error to surface, not "not connected") into one verdict, keyed on the tenant and app. `--allow-existing` turns the already-registered verdict into exit 4 (resume log forwarding only) instead of exit 3 (stop) |
 | `setup-backend --tenant-id T --subscription-id S [options]` | create the encrypted azurerm state backend and print the terraform backend block |
@@ -122,6 +122,19 @@ branch:
    **Specify subscriptions**. Discovery takes 20–60 seconds on a large tenant because it
    serially probes `Microsoft.Authorization/roleAssignments/write` at every candidate via the
    ARM Permissions API; users who already know the IDs should skip that wait.
+   - **Always name the tenant by its display name in user-facing text; never surface its UUID.**
+     The tenant GUID alone ("cc0b82f3-…505b") tells a human nothing about which Entra tenant
+     they're about to connect; a display name they recognise (`ddstaging`, `Datadog Prod`) lets
+     them catch an `az login` mistake before Phase 2 starts role-assigning. Workflow:
+     - Bind `TENANT_ID` once from `az account show --query tenantId -o tsv`. Use it as the
+       `--tenant-id <TENANT_ID>` arg of every `azure.py` subcommand. Treat it like a key:
+       never put it in an `AskUserQuestion` title/body/option, progress message, or status line.
+     - Take the display name from `discover --json`'s `tenant` field (Microsoft Graph →
+       `displayName` + default verified domain) and use *only that* in every user-facing
+       sentence about the tenant. The script falls back to `"signed-in tenant"` when Graph
+       returns nothing; use that literal rather than the UUID.
+     - `discover --json` deliberately does not echo the tenant UUID back, so there is no `tenant_id`
+       field in its output to accidentally interpolate into a question.
    - **Specify subscriptions** — ask one free-text question for the subscription IDs
      (comma-separated) and/or management group names (prefix each with `mg:`). Skip the
      remaining Phase 1 scope questions. Still run the **privilege gate** below as usual.
@@ -155,10 +168,10 @@ secret exists, nothing secret reaches Terraform state, and the 1-year rotation p
 Always pass `--secretless`; **do not ask the user to choose** between secretless and client-secret.
 `setup` fetches issuer+subject automatically via `fetch-secretless` (the same
 `get_or_create_external_id` endpoint the Datadog UI's "Terraform + Secretless Auth" dialog calls,
-via pup's authenticated session - no UI copy, no asking the user for values). `--fed-issuer
+with the loaded DD_API_KEY + DD_APP_KEY - no UI copy, no asking the user for values). `--fed-issuer
 <ISSUER>` and `--fed-subject <SUBJECT>` stay as explicit overrides for the rare case the user
-already has values to pin. If pup is missing or not logged in, the auto-fetch surfaces the exact
-fix (`pup auth login --site <SITE>`, one-time) and the user runs it then re-runs `setup`. The
+already has values to pin. If the keys are missing or rejected, the auto-fetch surfaces the exact
+fix (create them with `setup-keys` / dd-account-setup) and the user re-runs `setup`. The
 `azuread` provider must be >= 3.7.0.
 
 The one hard exception is the government sites (`ddog-gov.com`, `us2.ddog-gov.com`) and Azure
@@ -375,7 +388,7 @@ In order: it validates both keys (the API key against
 [Validate API key](https://docs.datadoghq.com/api/latest/authentication/#validate-api-key), the app
 key against [Get current user details](https://docs.datadoghq.com/api/latest/users/#get-current-user-details);
 `DD_SITE` and `APP_BASE` come from that step), probes the privileges, reconciles what already
-exists, fetches the secretless federated-credential issuer+subject via pup, generates the
+exists, fetches the secretless federated-credential issuer+subject via the DD API and application keys, generates the
 configuration, runs `terraform init`, and saves `terraform plan -out=tfplan` (local state, umask
 077, keys via the environment only). The existing
 check queries [List all Azure integrations](https://docs.datadoghq.com/api/latest/azure-integration/#list-all-azure-integrations)
@@ -393,7 +406,7 @@ The `--output` file is created exclusively; rewriting an existing one needs `--f
 | `api_key_invalid` / `app_key_invalid` | The key is invalid or from another region - fix `DD_SITE`, or get keys at `<APP_BASE>/organization-settings/application-keys`, and re-run |
 | `insufficient` (exit 1) | **Stop** - no Terraform. Its output names exactly what is missing and which roles grant it; a retry does not fix this. Re-run once the user has the roles |
 | `already_installed` (exit 3) | The tenant is already registered in Datadog - nothing to set up, and applying would create a duplicate. Confirm health with `verify --tenant-id <T> --site <S>`. When the rerun adds log forwarding (`--enable-log-forwarding`), the check returns exit 4 instead and setup resumes with LFO only, leaving the registration untouched. To bring the registration under this project instead, delete it first - `delete-registration --tenant-id <T> --client-id <C> --yes` - and re-run `setup` |
-| pup not logged in | `setup` fetches the secretless issuer+subject via pup's authenticated session. If pup is missing or logged out, run `pup auth login --site <DD_SITE>` once, then re-run `setup` |
+| DD keys missing or rejected | `setup` fetches the secretless issuer+subject with the loaded DD_API_KEY + DD_APP_KEY; create the pair with `setup-keys --site <DD_SITE>` (commercial sites) or ask the user for keys (government sites), then re-run `setup` |
 | lookup/state errors (exit 1) | Do not assume "not connected" or "nothing exists" - surface the printed response and resolve it first |
 
 **Existing Terraform project**: `setup` writes its own standalone project. To extend an existing

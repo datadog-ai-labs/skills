@@ -41,6 +41,7 @@ PRODUCT_TOKENS = {
     "cloud security": "cloud-security", "csm": "cloud-security", "cspm": "cloud-security", "cws": "cloud-security",
     "cloud siem": "cloud-siem",
     "app and api protection": "aap", "aap": "aap", "asm": "aap",
+    "ai guard": "ai-guard", "ai-guard": "ai-guard", "aiguard": "ai-guard",
     "test optimization": "test-optimization", "ci visibility": "test-optimization",
     "code coverage": "code-coverage",
     "synthetic monitoring": "synthetics", "synthetics": "synthetics",

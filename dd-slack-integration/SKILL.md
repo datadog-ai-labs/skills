@@ -286,9 +286,15 @@ python3 -I -B <skill>/scripts/slack_setup.py add-channel '#ops'
 
 - One configured account → it is used automatically; several → the command refuses and
   lists them; pass `--account <name>` (the name the poll reported) to choose.
-- This POSTs `{"name": "#ops"}` to
+- It first checks that the channel exists in the account's Slack workspace (Datadog stores
+  any name it is sent, so a typo would otherwise look added). Then it POSTs
+  `{"name": "#ops"}` to
   `https://api.<site>/api/v1/integration/slack/configuration/accounts/<account>/channels`
-  through `pup api`, then re-lists the channels and reports whether the new one shows up.
+  through `pup api`, re-lists the channels, and reports whether the new one shows up.
+- **`… does not exist in Slack workspace …`** (exit 1, nothing added) → tell the user the
+  channel was not found and ask again, offering `suggest-channels --query <part>` matches.
+  If it is a private channel, have them run `/invite @Datadog` in it, then rerun; only if
+  Datadog still cannot see it, rerun with `--skip-channel-check`.
 - Exit 0 with `listed: true` → done. Anything else → report the error plainly (the script
   surfaces the API's own `errors` array); do not retry silently or claim success.
 

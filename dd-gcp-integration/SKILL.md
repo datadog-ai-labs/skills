@@ -85,11 +85,12 @@ through `gcp.py`.
 | `setup --host-project <ID> [--mode {quickstart\|terraform}] [options]` | the whole flow in one command. **quickstart** (default): keys, the gcloud CLI session check, the duplicate reconciliation, proactive `gcloud services enable` of the platform APIs the pyz itself calls on the host project plus the log-pipeline APIs on the pipeline host when `--enable-log-forwarding` is set (so the pyz stops dying mid-run with `SERVICE_DISABLED` on a fresh project), then POST the selections to a Datadog workflow (`/api/unstable/integration/gcp/workflow/gcp-integration-setup`) and run Datadog's `gcp_integration_quickstart.pyz` (pinned commit, SHA-256 verified) under the user's gcloud session - it creates/adopts the service account, binds the delegate, enables the monitoring APIs on every selected project through its workflow, grants the roles, registers the account, and with `--enable-log-forwarding` deploys the log pipeline in the same run; no Terraform files, state, or CLI. An already-registered host project with `--enable-log-forwarding` resumes with the logs-only quickstart (`gcp_log_forwarding_quickstart.pyz` against `gcp-log-forwarding-setup`) instead, leaving the registration untouched. **terraform**: keys, credential sign-in, the delegate fetch, the duplicate reconciliation, `generate` (with the log-forwarding rights / existing-pipeline / overlap / network gate first when `--enable-log-forwarding`), `terraform init`, `terraform plan` - stopping at the first decision |
 | `preflight [--site S]` | load and validate both keys, resolve `APP_BASE`, check `terraform` / `python3` availability, print a verdict |
 | `setup-keys [--site S]` | create the missing DD key pair through the authenticated pup session (logged in, key scopes, matching site) directly into `.env.local` - no browser; only when it reports neither works, invoke dd-account-setup, which owns the sign-in |
-| `sign-in [--project <ID>] [--submit-code <CODE>] [--console-ready] [--cli]` | establish Google credentials (application-default credentials; browser sign-in via `gcloud auth application-default login` when missing - the agent never picks the method); when the browser flow is needed it refuses (exit 4) until the user has logged in in the browser and it is re-run with `--console-ready`. `--cli` instead signs in the **gcloud CLI itself** (`gcloud auth login` - the credential the quickstart pyz runs under): the sign-in URL is opened in the browser automatically, the script waits, and the verification code comes back through `sign-in --cli --submit-code <CODE>` |
+| `sign-in [--project <ID>] [--submit-code <CODE>] [--console-ready] [--cli]` | establish Google credentials (application-default credentials; browser sign-in via `gcloud auth application-default login` when missing - the agent never picks the method); when the browser flow is needed it refuses (exit 4) until the user has logged in in the browser and it is re-run with `--console-ready`. `--cli` instead signs in the **gcloud CLI itself** (`gcloud auth login` - the credential the quickstart pyz runs under): the sign-in URL is opened in the browser automatically, the script waits, and the verification code comes back through `sign-in --cli --submit-code <CODE>`. Exit 5 means `gcloud` is not installed — run `install-gcloud` and retry |
+| `install-gcloud` | install the gcloud CLI on Debian/Ubuntu: reuses an existing Google cloud-sdk apt source when one is already configured, otherwise adds the signed source `deb https://packages.cloud.google.com/apt cloud-sdk main` under `/etc/apt/sources.list.d/google-cloud-sdk.list` (keyring `/usr/share/keyrings/cloud.google.gpg`); then runs `apt-get install -y google-cloud-cli=<latest>` as root, or via `sudo` when not root. Idempotent (no-op if `gcloud` is already on PATH). Non-apt hosts (macOS, RHEL/Fedora, Windows) and hosts missing `curl`, `gpg`, or `sudo` exit 2 with a pointer to https://cloud.google.com/sdk/docs/install |
 | `discover <orgs\|folders\|projects\|expand-folders> [options]` | list what the credentials can see; `projects` is `testIamPermissions`-filtered (`--scope host` or `monitored`), `expand-folders --folders 111,222` turns folders into their descendant projects |
 | `delegate [--site S]` | fetch the org's Datadog delegate service-account email via [List delegate account](https://docs.datadoghq.com/api/latest/gcp-integration/#list-delegate-account) (GET first, [Create a Datadog GCP principal](https://docs.datadoghq.com/api/latest/gcp-integration/#create-a-datadog-gcp-principal) POST only on 404, so an existing delegate is reused) |
 | `check-logs-network --logs-region R [--logs-host-project P] [--logs-subnetwork S]` | read-only verdict on where the Dataflow workers can run: the chosen subnet (or, without one, the `default` network's subnet in the region - named explicitly, custom-mode conversions keep the name), the effective external-IP org policy, and - when external IPs are forbidden - Private Google Access and NAT coverage; the verdict names the exact `--logs-subnetwork` / `--logs-ip-configuration` values to pass, what a network admin must fix, or - `no_subnets` / `subnet_not_found` - that the log setup must stop or the subnet re-picked (this skill never creates networks) |
-| `suggest-host --projects p1,p2` | read-only, before the host-project question: which monitored projects can also host the log-forwarding pipeline - per project its networks and each network's subnet regions, with `quickstart_pipeline_hosts` (a `default` network with subnets - the pyz's Dataflow job can only run there) and `terraform_pipeline_hosts` (any network with subnets); the host question suggests them, the user picks, and no network is ever created |
+| `suggest-host --projects p1,p2` | read-only, before the host-project question: which monitored projects can also host the log-forwarding pipeline - per project its networks and each network's subnet regions, with `pipeline_hosts` (any network with subnets - the pyz runs the workers on the `default` network unless the user picks another of the host's networks with `--logs-network` / `--logs-subnetwork`); the host question suggests them, the user picks, and no network is ever created |
 | `suggest-logs-subnet --host-project P [--projects ...]` | read-only subnet suggestion before the question: the host project's pipeline-host rights and its subnets across all regions (workers attach to one of ITS subnets - or a Shared VPC subnet), with the forward-from projects used only for the instance-region tiebreak; missing rights or no subnet on the host is the stop with the metrics-only ask, and the chosen subnet's region is the pipeline region - derived, never asked |
 | `suggest-logs --host-project P --logs-region R [--projects ...] [--folders ...]` | the read-only gather **before** the log questions: which candidate projects qualify to host the pipeline (capability-probed - the suggested control-plane project), whether the forward-from scopes can carry their sinks, whether a pipeline already exists, where the workers can run, and whether the scopes overlap; the verdict names each skip condition |
 | `setup-backend --host-project P --region R [--bucket-name B]` | create the encrypted GCS bucket for Terraform state (public access prevented, uniform bucket-level access; enables the storage API if needed) and print the `--backend-bucket` / `--backend-prefix` values - required before any state that will hold the log-forwarding dedicated API key |
@@ -128,28 +129,44 @@ the registration) would run against the wrong org.
 
 Ask in up to two `AskUserQuestion` calls, skipping any value the user already supplied. A
 question allows two to four options and adds a free-text **Other** choice automatically; never
-add your own "Other" option, which renders with no place to type. If the user does not know the
-project or folder ids, run discovery first and use what it lists as the options:
+add your own "Other" option, which renders with no place to type.
+
+**First, ask about the monitoring granularity** - this is one question, not two:
+
+- **Monitoring scope:** `Monitor at the folder level or the project level?` Options:
+  `Folder level (recommended) - folder IAM is inherited, so a single choice covers the folder.
+  In Quickstart, Datadog filters monitoring to the projects found during setup. For projects
+  added later, enable the required APIs and add their IDs to the project filter` /
+  `Project level - pick specific projects`.
+
+Then run the matching discovery and ask for the ids:
 
 ```bash
-python3 -I -B <skill>/scripts/gcp.py discover projects --scope monitored
 python3 -I -B <skill>/scripts/gcp.py discover folders
+python3 -I -B <skill>/scripts/gcp.py discover projects --scope monitored
 ```
 
-First collect the monitored scope in one call:
+For the folder, project, and host-project questions, use plain text if there are fewer than two
+discovered options. Show any available choice and ask the user to type or confirm the ids.
+Otherwise, show at most three options plus the auto-added **Other** - never split the choices
+across two questions. If the discovery turns up more than three items, name the three that look
+most relevant (prefer ones whose id reads as production - e.g. `prod`, `platform`, `main` -
+otherwise the first three listed), and tell the user in the question body that **Other** lets
+them paste a comma-separated list of ids for anything else (whether or not it appeared in the
+discovery). Show the full list as text above the question so the user can see what to paste.
 
-- **Monitored projects:** `Which projects should Datadog monitor?` Set `multiSelect: true`.
-  Options: the projects `discover projects --scope monitored` listed - a single-option confirm
-  when there is exactly one, split across two questions of at most four options each when there
-  are five to eight, and past eight a plain paste-in request for the comma-separated ids (show
-  the list as text - a question cannot hold it). Choose Other to type ids the list did not
-  include. Each id must be a GCP project id (lowercase letters, digits, hyphens); if any is not,
-  name the invalid entries and ask the projects question again.
-- **Folders:** `Should Datadog also monitor any folders in addition to projects?` Options:
-  `Projects only` (no folder ids - the common case), `Also folders` (choose Other and type the
-  comma-separated folder ids, such as `111,222`). On `Also folders`, expand them first
+- **Folder level:** `Which folders should Datadog monitor?` Set `multiSelect: true`. Options:
+  up to three folders from `discover folders` (format `name (id)`, e.g. `prod (111)`), plus
+  **Other** - paste a comma-separated list of folder ids (such as `111,222`). Each id must be
+  numeric; if any is not, name the invalid entries and re-ask. Expand the chosen folders first
   (`discover expand-folders --folders 111,222`) and pass the printed `project_ids` as
-  `--projects` **in addition to** `--folders`, as described below.
+  `--projects` **in addition to** `--folders`: folder-level IAM is inherited, but API enablement
+  is per-project, so the expanded list is what enables the APIs in each project.
+- **Project level:** `Which projects should Datadog monitor?` Set `multiSelect: true`. Options:
+  up to three projects from `discover projects --scope monitored` (lowercase id, e.g.
+  `acme-prod`), plus **Other** - paste a comma-separated list of project ids. Each id must be a
+  GCP project id (lowercase letters, digits, hyphens); if any is not, name the invalid entries
+  and re-ask.
 
 Then, once those answers are available, probe which monitored projects can also host the
 log-forwarding pipeline (read-only, under the gcloud CLI session; skip it only when metrics alone
@@ -160,32 +177,31 @@ python3 -I -B <skill>/scripts/gcp.py suggest-host --projects <comma-separated mo
 ```
 
 Its JSON lists, per project, its networks and each network's subnet regions, and marks
-`quickstart_pipeline_hosts` (a network named `default` with subnets - the only network the
-quickstart's Dataflow job can run on, so those projects can host the pipeline in either mode) and
-`terraform_pipeline_hosts` (any network with subnets). A project whose entry has an `error`
+`pipeline_hosts` (any network with subnets - the Dataflow workers run on the `default` network
+unless the user picks another of the host's networks, so any of these projects can host the
+pipeline in either mode). A project whose entry has an `error`
 (Compute Engine API off, no access) cannot be suggested - ask without the hint for it. This skill
 never creates a network for the user; picking a host that has one is the user's choice.
 
-- **Host project:** `Which project should host the Datadog service account?` Options: the
-  monitored projects chosen earlier when they number three or fewer, plus `A separate project
-  outside the monitored scope` (choose Other and type its id); with more than three monitored
-  projects, use `A monitored project` and `A separate project outside the monitored scope`,
-  each with the id typed in Other. **Suggest the pipeline hosts first**: list the
-  `quickstart_pipeline_hosts` projects (or the terraform ones in terraform mode) as the leading
-  options, labeled for what they add - e.g. `acme-prod (has a default network - can also host
-  the log pipeline)` - then the other monitored projects, and let the user pick any of them:
-  a project without a usable network is still a fine host for metrics-only. A typed id must be
-  a GCP project id; if it is not, name what was wrong and ask the host-project question again.
-  **In quickstart mode the host project must be one of the monitored projects** (or inside a
-  selected folder): the Datadog UI's "Default project" is chosen from the selection, and the
-  service account gets its `roles/browser` grant there - a host outside the scope only works
-  in `--mode terraform`, so when the cwd is not a Terraform project and the user names an
-  outside host, say so and ask for a monitored one.
+- **Host project:** `Which project should host the Datadog service account?` Call the
+  candidates "monitored projects" - in folder-level mode those are the project ids
+  `discover expand-folders` returned, in project-level mode they are the ids the user picked.
+  Options: show at most three `pipeline_hosts` from `suggest-host` first, labeled for what
+  they add - e.g. `acme-prod (has a network with subnets - can also host the log pipeline)` -
+  plus **Other** -
+  paste any monitored project id, or any id outside the scope in terraform mode. When nothing
+  qualifies as a pipeline host, show up to three monitored projects without the hint and let
+  the user pick any of them: a project without a usable network is still a fine host for
+  metrics-only. A typed id must be a GCP project id; if it is not, name what was wrong and
+  re-ask. **In quickstart mode the host project must be one of the monitored projects** (or
+  inside a selected folder): the Datadog UI's "Default project" is chosen from the selection,
+  and the service account gets its `roles/browser` grant there - a host outside the scope only
+  works in `--mode terraform`, so when the cwd is not a Terraform project and the user names
+  an outside host, say so and ask for a monitored one.
 - **Pipeline host with no network (with log forwarding on):** when the user wants logs and the
   chosen host has no network with subnets, say so right away and re-ask with the options that
   exist - a monitored pipeline host from `suggest-host`, an already-registered setup pointing
-  `--logs-host-project` at one, `--mode terraform` with `--logs-host-project` (any subnet
-  works there), or metrics-only for now. Never create a network.
+  `--logs-host-project` at one, or metrics-only for now. Never create a network.
 
 `discover projects` filters with `testIamPermissions` and prints what the credentials can
 actually set up - show the stderr summary before generating anything; visibility alone is not
@@ -204,24 +220,56 @@ projects` / `No, metrics and resource collection only` (the same order as the Az
 own log step). Log forwarding is always enabled on every monitored project or not at all -
 never on a subset - so the question names the whole scope. The pipeline runs continuously
 (Dataflow worker VMs, Pub/Sub, storage) and incurs GCP cost on top of Datadog ingestion - say
-that when asking, not after the run. On `Yes`, one pipeline host project forwards logs from
-many projects and folders (the same control-plane shape as Azure's LFO subscription), and the
-pipeline always runs in the **host project** (Phase 1's answer). What is asked next depends on
-the setup mode - detect it the same way Phase 2 does (a Terraform project in the working
-directory means the terraform-mode questions; anything else means quickstart, even if Phase 2
-later lets a Terraform-repo user pick quickstart - then only the region answer carries over):
+that when asking, not after the run.
 
-**Quickstart mode** (the default). The pyz runs the Dataflow job in the host project on the
-**default network** - no subnet is chosen, no network probe runs, no state backend is created
-(there is no Terraform state; the pipeline's dedicated Datadog API key goes straight from the
-Datadog API into Secret Manager). The Phase 1 host question already suggested the pipeline
-hosts from `suggest-host`; `setup` itself fail-fasts as the backstop when the host project has
-no network named `default` (a custom VPC cannot be selected and no network is ever created).
-Ask just two questions in one `AskUserQuestion` call:
+**Both setup modes handle logs** - never present log forwarding as terraform-only. The
+quickstart pyz sets up the full pipeline (Pub/Sub topic + DLQ, staging bucket, Secret Manager
+entry, log sinks on every monitored project and folder, Dataflow job) through
+`--enable-log-forwarding` on the same `setup` call. The Dataflow job attaches to the host
+project's `default` network by default, and the pyz accepts any other of the host's own
+networks too (`--logs-network` / `--logs-subnetwork`, passed to the job as `--network` /
+`--subnetwork`):
 
-- **Pipeline region** - `Which region should run the log-forwarding pipeline?` with the
+- **The chosen host already has `default`** - say nothing special; `Yes, forward all logs` is a
+  plain quickstart extension of the existing run, on the `default` network.
+- **The chosen host has no `default` network** - say so and ask the user to pick the network
+  and subnet the Dataflow workers should use from that project's own networks (never say they
+  must switch host or use terraform; a network is never created). The pick joins the other log
+  questions below in whichever mode the flow is heading for. Do not add a
+  `--logs-host-project` sub-option: the pyz refuses that flag on a fresh setup.
+
+On `Yes`, one pipeline host project forwards logs from many projects and folders (the same
+control-plane shape as Azure's LFO subscription), and the pipeline always runs in the **host
+project** (Phase 1's answer, possibly re-picked above). What is asked next depends on the setup
+mode. If the user chose to switch to Terraform, use the Terraform questions below and pass
+`--mode terraform` to `setup` in Phase 2 regardless of the working directory. Otherwise, use
+the Terraform questions in a Terraform project (detected the same way Phase 2 does) and the
+quickstart questions anywhere else - even if Phase 2 later lets a Terraform-repo user pick
+quickstart, then only the region answer carries over:
+
+**Quickstart mode** (the default). The pyz runs the Dataflow job in the host project on its
+**default network** - or on any other of the host's own networks the user picks - and no state
+backend is created (there is no Terraform state; the pipeline's dedicated Datadog API key goes
+straight from the Datadog API into Secret Manager). The Phase 1 host question already
+suggested the pipeline hosts from `suggest-host`; `setup` itself fail-fasts as the backstop
+when the workers' network does not exist there. Ask two questions in one `AskUserQuestion`
+call - plus a third whenever the host project has no network named `default`, or the user
+asked to run the workers on a specific network:
+
+- **Pipeline region** (asked only when no network/subnet pick below supersedes it) -
+  `Which region should run the log-forwarding pipeline?` with the
   monitored projects' busiest region (or `us-central1` when nothing is running anywhere) as
   the recommended option; choose Other to type any GCP region. Passed as `--logs-region`.
+- **Network and subnet** (asked when the host has no `default` network, or the user names a
+  network) - `Which network and subnet should the Dataflow workers use?` with the host
+  project's subnets as options (`name (network)` in its region - `suggest-host` already listed
+  the networks; for the per-region subnet list run `suggest-logs-subnet --host-project <ID>`,
+  whose `suggested_subnet` is the recommended option), choose Other to paste a Shared VPC
+  subnet's full URL (the network admin must grant the Dataflow service agent
+  `roles/compute.networkUser` on it). **The chosen subnet's region is the pipeline region** -
+  derived from the choice, never asked separately; pass `--logs-region` matching it,
+  `--logs-network <NETWORK>` (the subnet's network) and `--logs-subnetwork
+  regions/<REGION>/subnetworks/<NAME>` (or the full URL). Never create a network or subnet.
 - **Log filters** - `Which logs should be forwarded?` - options `All logs (recommended)` /
   `Only matching an inclusion filter` (choose Other and type the Cloud Logging filter, e.g.
   `severity>=WARNING` or `resource.type="gce_instance"`) / `All except some filters` (choose
@@ -233,10 +281,12 @@ Ask just two questions in one `AskUserQuestion` call:
 The pyz creates the Pub/Sub topic and dead-letter queue, the staging bucket, the Secret
 Manager entry, the log sinks on every monitored project and folder, and the Dataflow job
 itself; a step that fails reports to the workflow and stdout, and a re-run adopts what already
-exists. `--logs-projects`, `--logs-folders`, `--logs-subnetwork`, `--logs-ip-configuration`,
-and `--backend-*` are terraform-mode-only - `setup` refuses them in quickstart mode.
+exists. `--logs-projects`, `--logs-folders`, `--logs-ip-configuration`, and `--backend-*` are
+terraform-mode-only - `setup` refuses them in quickstart mode, and `--logs-network` is
+quickstart-only (terraform derives the network from `--logs-subnetwork`).
 `--logs-host-project` is refused on a fresh quickstart setup but is legal on the resume path
-(an already-registered account's pipeline can live in another project).
+(an already-registered account's pipeline can live in another project - pick that project's
+network and subnet the same way when it has no `default` network).
 
 **Terraform mode.** The pipeline's workers can only attach to one of that project's subnets -
 or a Shared VPC subnet from elsewhere - so the next probe looks at the host project only;
@@ -388,6 +438,7 @@ python3 -I -B <skill>/scripts/gcp.py setup \
   [--projects p1,p2] [--folders 111,222] \
   [--sa-id datadog-integration] \
   [--enable-log-forwarding --logs-region <R> \
+   [--logs-network <N>] [--logs-subnetwork <S>] \
    [--logs-inclusion-filter <F>] [--logs-exclusion-filter <NAME>=<FILTER> ...]] \
   [--site <DD_SITE>] [--dir ./dd-gcp-integration]
 ```
@@ -403,7 +454,9 @@ picks projects and toggles logs/metrics: the host project, the service-account i
 selected projects and recursive folder trees, the account configuration with the UI's own
 defaults (resource collection on, automute on, the prometheus metric namespace disabled,
 monitoring limited to the selected projects via `project_filter_configs`), and, when logs are
-on, the region, filters, and Dataflow settings - POSTs it to
+on, the region, filters, and Dataflow settings - including the network and subnet the user
+picked (`--logs-network` / `--logs-subnetwork`, threaded to the Dataflow job as
+`--network` / `--subnetwork`) - POSTs it to
 `/api/unstable/integration/gcp/workflow/gcp-integration-setup` (a fresh workflow id per run),
 downloads `gcp_integration_quickstart.pyz` at the pinned upstream commit (SHA-256-verified -
 nothing unverified is executed), and runs it with the keys in the environment only. The pyz
@@ -418,14 +471,16 @@ against a `gcp-log-forwarding-setup` workflow (pinned and SHA-256 verified the s
 creates the DEDICATED Dataflow service account (`export-logs-to-datadog-sa`) in the pipeline
 host and deploys the pipeline, the sinks, and the secret; the existing registration is
 left untouched. The forward-from scope is `--projects` / `--folders`, and the pipeline host is
-the integration's host project by default - or any project with a `default` network the user
-picks, passed as `--logs-host-project` (the fresh-setup path cannot do this: it hosts the
-pipeline in `--host-project`, which the selection monitors).
+the integration's host project by default - or any project the user picks, passed as
+`--logs-host-project` (when it has no `default` network, its network and subnet are picked
+with `--logs-network` / `--logs-subnetwork` the same way; the fresh-setup path cannot take a
+separate pipeline host: it hosts the pipeline in `--host-project`, which the selection
+monitors).
 
 | Stop | What to do |
 |---|---|
 | quickstart complete (exit 0) | The integration is registered - skip Phase 3 and go straight to Phase 4 |
-| `gcloud` missing / not signed in | Install it, or when the CLI has no signed-in account run **`sign-in --cli`** - it opens the browser with the Google sign-in URL itself, waits, and the verification code comes back with `sign-in --cli --submit-code <CODE>` - then re-run `setup` |
+| `gcloud` missing / not signed in | If missing, on Debian/Ubuntu run **`install-gcloud`** - it adds Google's signed apt source (`deb https://packages.cloud.google.com/apt cloud-sdk main`) and `sudo apt-get install -y google-cloud-cli=<latest>`. On macOS install the Google Cloud CLI from https://cloud.google.com/sdk/docs/install#mac (interactive `install.sh`, or `brew install --cask google-cloud-sdk`); on RHEL/Fedora follow https://cloud.google.com/sdk/docs/install#rpm (adds a `google-cloud-sdk.repo` yum source, then `sudo dnf install google-cloud-cli`); on Windows use the Google Cloud CLI installer from https://cloud.google.com/sdk/docs/install#windows. Once installed, run **`sign-in --cli`** - it opens the browser with the Google sign-in URL itself, waits, and the verification code comes back with `sign-in --cli --submit-code <CODE>` - then re-run `setup` |
 | already registered (exit 3) | The host project is already integrated - nothing to do; confirm health with `verify`. With `--enable-log-forwarding` the run does NOT stop: it resumes with the logs-only quickstart and deploys the pipeline |
 | local-state rollback (exit 1) | A previous Terraform run left integration resources in local state - resolve that first; the quickstart must not adopt what another tool manages |
 | selection rights missing (exit 1) | A selected project or folder fails the `testIamPermissions` probe (the named rights) - request them and re-run; the Datadog UI never offers containers that fail it |
@@ -433,8 +488,8 @@ pipeline in `--host-project`, which the selection monitors).
 | `sa_collision` (note, run continues) | The service account exists and is NOT registered - the pyz adopts it and registers it |
 | pyz exit non-zero | Fix what its output named (gcloud login, missing permission, workflow state) and re-run `setup`; a re-run adopts whatever already exists |
 | `enable apis` failed (exit 1) | `gcloud services enable` returned non-zero on the host or pipeline-host project - the signed-in account needs `roles/serviceusage.serviceUsageAdmin` there; grant it and re-run `setup` |
-| terraform-only flags | `--logs-subnetwork`, `--logs-ip-configuration`, `--backend-*` are refused in quickstart mode - the pyz runs the pipeline on the pipeline host's `default` network. `--logs-host-project` is quickstart-legal on the resume path only (an already-registered account's pipeline can live in another project with a `default` network); on a fresh setup it is refused |
-| pipeline host has no `default` network (exit 1) | The pyz launches the Dataflow job with no network parameter, so the workers land on the network literally named `default` of the pipeline host project. A custom-VPC-only project cannot host it, and this skill never creates a network: ask which project that has a `default` network should host the pipeline (fresh setup: `--host-project`, monitored too; already-registered: `--logs-host-project`), or use terraform mode, whose `--logs-subnetwork` takes any VPC. The check runs before anything is provisioned |
+| terraform-only flags | `--logs-ip-configuration`, `--logs-projects`, `--logs-folders`, `--backend-*` are refused in quickstart mode; `--logs-network` is quickstart-only (terraform derives the network from `--logs-subnetwork`). `--logs-host-project` is quickstart-legal on the resume path only (an already-registered account's pipeline can live in another project); on a fresh setup it is refused |
+| pipeline host cannot run the workers (exit 1) | With no network picked the pyz passes no network parameter, so the workers land on the network literally named `default` of the pipeline host project - a host without one needs the user's pick: ask which of its networks and which subnet the workers should use and re-run with `--logs-network <NAME> --logs-subnetwork regions/<REGION>/subnetworks/<NAME>` (the pyz threads both to the Dataflow job, so any of the host's VPCs works; a Shared VPC subnet's full URL in `--logs-subnetwork` works too). A named network or subnet that does not exist, or a subnet outside `--logs-region`, is rejected the same way - re-pick from what the message lists. No subnet anywhere in the project means the user creates one outside this skill (never from this skill), picks a different pipeline host, or proceeds metrics-only. The check runs before anything is provisioned |
 
 ### Terraform mode
 
@@ -482,7 +537,7 @@ composes with the integration file without collisions.
 | plan ready (exit 0) | The plan is saved to `<dir>/tfplan` - show it and continue to Phase 3 |
 | `keys_unset` / `api_key_invalid` / `app_key_invalid` | On a commercial site, run **`setup-keys --site <DD_SITE>`** first: it creates **both keys directly through the authenticated pup session** into `.env.local` - no browser. **Only if it reports neither works** (pup missing, not logged in, missing scopes, wrong-site session, or creation failed), invoke the dd-account-setup skill, which owns the browser sign-in. On `ddog-gov.com` / `us2.ddog-gov.com`, ask the user for the keys directly |
 | sign-in gate (exit 4) | **Your Google session has expired, please login in the browser.** Tell the user exactly that, wait for them to login in the browser, then ask **Continue or Abandon** - a binary question with no wait option (Abandon stops the flow; it can be re-run any time). On Continue, re-run `setup` with `--console-ready` |
-| credentials exit 5 | `gcloud` is missing - its install recipe was printed; install it, then re-run |
+| credentials exit 5 | `gcloud` is missing. On Debian/Ubuntu, run **`gcp.py install-gcloud`** - it adds the signed apt source `deb https://packages.cloud.google.com/apt cloud-sdk main` to `/etc/apt/sources.list.d/google-cloud-sdk.list` (keyring `/usr/share/keyrings/cloud.google.gpg`) and runs `sudo apt-get install -y google-cloud-cli=<latest>`, then re-run `sign-in`. On macOS install from https://cloud.google.com/sdk/docs/install#mac (or `brew install --cask google-cloud-sdk`); on RHEL/Fedora follow https://cloud.google.com/sdk/docs/install#rpm; on Windows https://cloud.google.com/sdk/docs/install#windows. Do not swallow this exit code: a `\| tail` or `\| head` in the invocation masks exit 5 as 0 — invoke without a pipe, or use `${PIPESTATUS[0]}` |
 | credentials exit 6 | The browser sign-in is waiting for the verification code: surface the URL it printed and ask the user to **paste in the code it shows** - a plain paste-in request, not a choice list (the code is free text the question tool cannot enumerate). Then run `sign-in --submit-code <CODE> --project <HOST_PROJECT_ID>` and re-run `setup` |
 | `import_needed` (exit 3) | The project is already integrated with Datadog - nothing to do, and applying would create a duplicate. Confirm health with `verify`; give the user the printed `config_id`. Do not offer to import, re-create, or "fix" the registration |
 | `sa_collision` (exit 1) | The service account exists in GCP but is not registered - pick a distinct `--sa-id` and re-run |
@@ -565,7 +620,7 @@ Then point the user at (all links use `APP_BASE` from the preflight step):
 
 **Report at the end.** Close the run with a short report using these sections, in this order: what was
 set up (the setup mode, the host project and monitored projects and folders), whether log forwarding
-is on (terraform mode: subnet, region, filters; quickstart: region, filters) or metrics-only and why,
+is on (terraform mode: subnet, region, filters; quickstart: region, the network and subnet when the user picked one, filters) or metrics-only and why,
 the registration `config_id`, the verification evidence
 (registration confirmed; logs and metrics seen, or still propagating with the re-run command), and the
 integration tile link. Use categories and counts, not the user's infrastructure identifiers (project
@@ -582,9 +637,12 @@ ids, folder ids) - the user already knows their own identifiers, and a report ca
   `WORKFLOW_ID` as environment variables only - never on a command line.
 - **The quickstart runs under the gcloud CLI session.** The pyz shells out to `gcloud`, so the
   CLI must be signed in (`gcloud auth login`); application-default credentials alone do not
-  authenticate it. Its log pipeline runs on the host project's **default network** - when the
-  org's policy or networking makes that unworkable (no default network, Shared VPC required,
-  external IPs forbidden), use terraform mode, which lets the workers attach to a chosen subnet.
+  authenticate it. Its log pipeline runs on the host project's **default network** unless the
+  user picks another of the host's networks (`--logs-network` / `--logs-subnetwork` - the pyz
+  passes both to the Dataflow job, so any of the host's VPCs works, as does a Shared VPC
+  subnet's full URL). Terraform mode is the choice for infra-as-code users and existing
+  Terraform projects, and the only mode that sets the workers' IP configuration
+  (`--logs-ip-configuration WORKER_IP_PRIVATE`) - the pyz never sets it.
 - **Quickstart log forwarding holds no Terraform state.** The pipeline's dedicated Datadog API
   key is created through the Datadog API and stored in Secret Manager directly by the pyz -
   the terraform mode's state-backend requirement (and its `terraform destroy` teardown) does
